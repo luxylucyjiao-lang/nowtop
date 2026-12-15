@@ -1,0 +1,79 @@
+// DB 저장: 비밀 키(service_role)는 수집기에서만 사용한다.
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SourceId } from "../config/sources";
+
+export type RankedItem = {
+  rank: number;
+  slug: string;
+  text: string;
+  lang: string | null;
+  rawTitle: string;
+  traffic: string | null;
+  url: string | null;
+  extra: Record<string, unknown>;
+  news: { title: string; publisher: string | null; url: string; publishedAt: string | null }[];
+};
+
+export function adminClient(): SupabaseClient {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 가 설정되지 않음");
+  return createClient(url, key, { auth: { persistSession: false } });
+}
+
+export async function startRun(db: SupabaseClient, sourceId: SourceId, scope: string | null): Promise<number> {
+  const { data, error } = await db
+    .from("collection_runs")
+    .insert({ source_id: sourceId, scope })
+    .select("id")
+    .single();
+  if (error) throw new Error(`수집 기록 생성 실패: ${error.message}`);
+  return data.id;
+}
+
+export async function finishRun(
+  db: SupabaseClient,
+  runId: number,
+  status: "ok" | "failed" | "skipped",
+  itemCount: number,
+  error?: string,
+): Promise<void> {
+  await db
+    .from("collection_runs")
+    .update({ status, item_count: itemCount, error: error?.slice(0, 2000) ?? null, finished_at: new Date().toISOString() })
+    .eq("id", runId);
+}
+
+// 목록 1개를 DB 함수 하나로 저장 → 중간에 실패하면 전부 취소된다
+export async function saveList(
+  db: SupabaseClient,
+  sourceId: SourceId,
+  scope: string,
+  collectedAt: Date,
+  runId: number,
+  items: RankedItem[],
+): Promise<number> {
+  const { data, error } = await db.rpc("ingest_snapshot", {
+    p_source_id: sourceId,
+    p_scope: scope,
+    p_collected_at: collectedAt.toISOString(),
+    p_run_id: runId,
+    p_items: items,
+  });
+  if (error) throw new Error(`저장 실패: ${error.message}`);
+  return data as number;
+}
+
+// 이 소스·지역의 가장 최근 성공 수집 시각
+export async function lastOkRunAt(db: SupabaseClient, sourceId: SourceId, scope: string): Promise<Date | null> {
+  const { data } = await db
+    .from("collection_runs")
+    .select("started_at")
+    .eq("source_id", sourceId)
+    .eq("scope", scope)
+    .eq("status", "ok")
+    .order("started_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data ? new Date(data.started_at) : null;
+}

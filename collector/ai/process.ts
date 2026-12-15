@@ -1,0 +1,220 @@
+// AI 정리: 아직 처리되지 않은 키워드를 이슈(topic)로 묶고, 카테고리·민감 여부·언어별 이름·설명을 만든다.
+// 화면에 보이는 키워드(최근 목록의 표시 범위)부터, 점수가 높은 순서로 처리한다.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { AI } from "../../config/ai";
+import { CATEGORY_SLUGS, type CategorySlug } from "../../config/categories";
+import { LOCALES } from "../../config/limits";
+import { itemScore } from "../../lib/scoring";
+import { sleep } from "../lib/http";
+import { toSlug } from "../normalize";
+import { latestShownItems, latestSnapshots } from "../ranking";
+import { gdeltNews, mapLimit, wikiIntro, youtubeDescriptions } from "./evidence";
+import { callJson } from "./providers";
+
+type Input = {
+  id: number;
+  text: string;
+  lang: string | null;
+  seenIn: string[]; // 예: ["youtube KR", "google-trends US"]
+  channel?: string;
+  videoDescription?: string; // 유튜브 영상 설명 앞부분
+  encyclopedia?: string; // 위키백과 문서 첫 문단
+  news: string[]; // 관련 뉴스 제목 (근거)
+};
+
+type Output = {
+  id: number;
+  topic: string;
+  category: string;
+  sensitive: boolean;
+  [locale: string]: unknown;
+};
+
+const SYSTEM = `You organize trending search terms and trending video titles for a multilingual "what the world is searching now" website.
+For EACH input item return one object with:
+- "id": the input id.
+- "topic": short canonical ENGLISH name of the main subject (a person, event, film, game, product, team, match...). For video titles, name the subject, not the video (e.g. "Avengers: Doomsday", not "Doom Vs Magneto - Fight Scene | ... 4K"). For sports matches use "Team A vs Team B". If the item is the same subject as a name in EXISTING TOPICS, reuse that name EXACTLY.
+- "category": one of ${CATEGORY_SLUGS.join(", ")}.
+- "sensitive": true only for sexual/adult content, graphic gore, hate or extremist content, or self-harm. Ordinary news about crimes, wars or deaths is NOT sensitive.
+${LOCALES.map((l) => `- "${l}": {"title": the topic name as written naturally in ${l === "ko" ? "Korean" : "English"} media, "summary": 1-2 sentences in ${l === "ko" ? "Korean" : "English"}}`).join("\n")}
+Rules for "ko.title": write it in Hangul. Transliterate foreign names the way Korean media do (e.g. "Deen Castronovo" → "딘 카스트로노보", "Lee Majors" → "리 메이저스"). Keep Latin letters only for names Korean media normally write in Latin (e.g. "UFC", "G20", "BTS", "iPhone").
+Rules for "topic": one real-world subject per topic. An outage of several apps of one company is ONE topic (e.g. "Meta outage" covers Instagram, Facebook and WhatsApp being down); a plain app name searched during that outage belongs to that topic too.
+Evidence per item: "news" (recent headlines), "seenIn" (where it trends), "channel" and "videoDescription" (for videos), "encyclopedia" (Wikipedia intro: tells WHAT the subject is, not why it trends now).
+Rules for "summary": say what the subject is and why it is trending, using ONLY the given evidence. If the evidence does not explain why, describe only what the subject is, in neutral terms. Never invent events, dates or numbers. Mention a death, crime, accusation, injury or arrest ONLY if a given headline states it explicitly. Do not copy headlines word for word. Max ${AI.summaryMaxChars} characters.
+Return JSON: {"items":[...]} with exactly one object per input id.`;
+
+function chunk<T>(arr: T[], n: number): T[][] {
+  return Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+}
+
+async function buildInputs(db: SupabaseClient): Promise<Input[]> {
+  const snaps = await latestSnapshots(db);
+  const rows = await latestShownItems(db, snaps);
+
+  // 처리 대상: 아직 'pending'인 키워드, 가장 높은 점수 기준 내림차순
+  const best = new Map<number, number>();
+  const seenIn = new Map<number, Set<string>>();
+  const channel = new Map<number, string>();
+  const videoId = new Map<number, string>();
+  const wikiPage = new Map<number, { project: string; article: string }>();
+  const onlyVideo = new Map<number, boolean>(); // 유튜브에서만 뜬 키워드(영상 제목)인지
+  for (const r of rows) {
+    if (r.keywords?.ai_status !== "pending") continue;
+    const snap = snaps.get(r.snapshot_id)!;
+    best.set(r.keyword_id, Math.max(best.get(r.keyword_id) ?? 0, itemScore(snap.source_id, r.rank)));
+    (seenIn.get(r.keyword_id) ?? seenIn.set(r.keyword_id, new Set()).get(r.keyword_id)!).add(`${snap.source_id} ${snap.scope}`);
+    if (typeof r.extra?.channel === "string") channel.set(r.keyword_id, r.extra.channel);
+    if (typeof r.extra?.videoId === "string" && !videoId.has(r.keyword_id)) videoId.set(r.keyword_id, r.extra.videoId);
+    if (snap.source_id === "wikipedia" && typeof r.extra?.project === "string" && !wikiPage.has(r.keyword_id))
+      wikiPage.set(r.keyword_id, { project: r.extra.project, article: r.raw_title });
+    onlyVideo.set(r.keyword_id, (onlyVideo.get(r.keyword_id) ?? true) && snap.source_id === "youtube");
+  }
+  const ids = [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, AI.maxPerRun).map(([id]) => id);
+  if (!ids.length) return [];
+
+  const texts = new Map<number, { text: string; lang: string | null }>();
+  const news = new Map<number, string[]>();
+  for (const part of chunk(ids, 200)) {
+    const { data: kws, error } = await db.from("keywords").select("id, text, lang").in("id", part);
+    if (error) throw new Error(`키워드 조회 실패: ${error.message}`);
+    for (const k of kws ?? []) texts.set(k.id, { text: k.text, lang: k.lang });
+
+    const { data: nl } = await db.from("news_links").select("keyword_id, title, publisher").in("keyword_id", part);
+    for (const n of nl ?? []) {
+      const list = news.get(n.keyword_id) ?? [];
+      if (list.length < AI.maxNewsPerKeyword) list.push(n.publisher ? `${n.title} (${n.publisher})` : n.title);
+      news.set(n.keyword_id, list);
+    }
+  }
+
+  // A. 유튜브 영상 설명 + 위키백과 첫 문단
+  const vids = ids.filter((id) => videoId.has(id));
+  const descs = await youtubeDescriptions(vids.map((id) => videoId.get(id)!));
+  const wikiIds = ids.filter((id) => wikiPage.has(id));
+  const intros = await mapLimit(wikiIds, 5, (id) => wikiIntro(wikiPage.get(id)!.project, wikiPage.get(id)!.article));
+  const intro = new Map(wikiIds.map((id, i) => [id, intros[i]]));
+
+  // B. 뉴스 근거가 없는 상위 키워드는 GDELT에서 최근 뉴스 검색 (영상 제목은 검색어로 부적합해서 제외)
+  const searchIds = ids
+    .filter((id) => !news.get(id)?.length && !onlyVideo.get(id) && texts.has(id) && texts.get(id)!.text.length <= 60)
+    .slice(0, AI.gdeltMaxPerRun);
+  let searched = 0;
+  let found = 0;
+  for (const id of searchIds) {
+    if (searched) await sleep(6_000); // GDELT 요청 간격: 5초에 1번 이하
+    searched++;
+    let articles;
+    try {
+      articles = await gdeltNews(texts.get(id)!.text.replace(/_/g, " "));
+    } catch (e) {
+      console.log(`  GDELT 뉴스 검색 중단 (${searched - 1}개 검색 후): ${e instanceof Error ? e.message : e}`);
+      break;
+    }
+    const top = articles.slice(0, AI.maxNewsPerKeyword);
+    if (!top.length) continue;
+    found++;
+    news.set(id, top.map((a) => `${a.title} (${a.publisher})`));
+    // 화면의 "관련 뉴스"에도 쓰이도록 저장 (제목·출처·링크만)
+    await db
+      .from("news_links")
+      .upsert(
+        top.map((a) => ({ keyword_id: id, title: a.title, publisher: a.publisher, url: a.url, published_at: a.publishedAt })),
+        { onConflict: "keyword_id,url", ignoreDuplicates: true },
+      );
+  }
+  if (searched) console.log(`  GDELT 뉴스 검색: ${searched}개 중 ${found}개에서 뉴스 찾음`);
+  console.log(`  추가 근거: 영상 설명 ${descs.size}개, 위키백과 요약 ${[...intro.values()].filter(Boolean).length}개`);
+
+  return ids
+    .filter((id) => texts.has(id))
+    .map((id) => {
+      const desc = videoId.has(id) ? descs.get(videoId.get(id)!) : undefined;
+      const enc = intro.get(id);
+      return {
+        id,
+        text: texts.get(id)!.text,
+        lang: texts.get(id)!.lang,
+        seenIn: [...(seenIn.get(id) ?? [])].slice(0, 8),
+        ...(channel.has(id) ? { channel: channel.get(id) } : {}),
+        ...(desc ? { videoDescription: desc } : {}),
+        ...(enc ? { encyclopedia: enc } : {}),
+        news: news.get(id) ?? [],
+      };
+    });
+}
+
+function clean(s: unknown, max: number): string {
+  return typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+// AI 응답 검사: 형식이 맞는 항목만 받아들인다
+function validate(out: Output, input: Input) {
+  const topicName = clean(out.topic, 120);
+  const topicSlug = toSlug(topicName);
+  if (!topicSlug) return null;
+  const category: CategorySlug = CATEGORY_SLUGS.includes(out.category as CategorySlug) ? (out.category as CategorySlug) : "other";
+  const locales: Record<string, { title: string; summary: string }> = {};
+  for (const l of LOCALES) {
+    const v = out[l] as { title?: unknown; summary?: unknown } | undefined;
+    const title = clean(v?.title, 120) || (l === "en" ? topicName : "");
+    if (!title) continue;
+    locales[l] = { title, summary: clean(v?.summary, AI.summaryMaxChars + 40) };
+  }
+  if (!locales.en) return null;
+  return { keywordId: input.id, topicSlug, topicName, category, sensitive: out.sensitive === true, locales };
+}
+
+export async function processPendingKeywords(db: SupabaseClient): Promise<{ done: number; failed: number; models?: string }> {
+  const inputs = await buildInputs(db);
+  if (!inputs.length) return { done: 0, failed: 0 };
+
+  const { data: tp } = await db.from("topics").select("name").order("last_seen_at", { ascending: false }).limit(150);
+  const existing = (tp ?? []).map((t) => t.name);
+
+  let done = 0;
+  let failed = 0;
+  const modelUse = new Map<string, number>();
+  const fallbackReasons = new Set<string>();
+  for (const batch of chunk(inputs, AI.batchSize)) {
+    const user = JSON.stringify({ existingTopics: existing, items: batch });
+    let result;
+    try {
+      result = await callJson(SYSTEM, user);
+    } catch {
+      // 모든 모델이 실패 → 1분 쉬고 한 번 더. 그래도 실패하면 이번 수집은 중단, 다음 수집 때 이어서
+      await sleep(60_000);
+      try {
+        result = await callJson(SYSTEM, user);
+      } catch (e) {
+        console.log(`  AI 중단: ${e instanceof Error ? e.message : e}`);
+        break;
+      }
+    }
+    modelUse.set(result.model, (modelUse.get(result.model) ?? 0) + 1);
+    result.skipped.forEach((s) => fallbackReasons.add(s.replace(/:.*$/, "")));
+
+    let parsed: { items?: Output[] } = {};
+    try {
+      parsed = JSON.parse(result.text);
+    } catch {
+      parsed = {};
+    }
+    const byId = new Map((parsed.items ?? []).map((o) => [Number(o.id), o]));
+    const ok = [];
+    const bad: number[] = [];
+    for (const input of batch) {
+      const v = byId.has(input.id) ? validate(byId.get(input.id)!, input) : null;
+      if (v) ok.push(v);
+      else bad.push(input.id);
+    }
+
+    const { error } = await db.rpc("apply_ai_results", { p_model: result.model, p_items: ok, p_failed: bad });
+    if (error) throw new Error(`AI 결과 저장 실패: ${error.message}`);
+    done += ok.length;
+    failed += bad.length;
+    for (const o of ok) if (!existing.includes(o.topicName)) existing.push(o.topicName);
+  }
+  if (fallbackReasons.size) console.log(`  백업 모델로 넘어간 이유: ${[...fallbackReasons].join(" / ")}`);
+  const models = [...modelUse.entries()].map(([m, n]) => `${m} ${n}회`).join(", ");
+  return { done, failed, models: models || undefined };
+}

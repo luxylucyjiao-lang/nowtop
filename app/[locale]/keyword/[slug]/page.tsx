@@ -1,0 +1,122 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { locale as rootLocale } from "next/root-params";
+import { Suspense } from "react";
+import { getCountry } from "@/config/countries";
+import { LOCALES } from "@/config/limits";
+import { SOURCES } from "@/config/sources";
+import { categoryName } from "@/components/RankList";
+import { getTopicDetail } from "@/lib/data";
+import { DICT, hasLocale, type Locale } from "@/lib/i18n";
+
+type Props = PageProps<"/[locale]/keyword/[slug]">;
+
+function decode(s: string) {
+  try {
+    return s.includes("%") ? decodeURIComponent(s) : s;
+  } catch {
+    return s;
+  }
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale: l, slug } = await params;
+  const locale: Locale = hasLocale(l) ? l : "en";
+  const d = await getTopicDetail(decode(slug), locale);
+  if (!d) return { robots: { index: false } };
+  const path = (x: string) => `/${x}/keyword/${encodeURIComponent(d.slug)}`;
+  return {
+    title: d.title,
+    description: d.summary ?? DICT[locale].searchedIn(d.countryCount),
+    alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((x) => [x, path(x)])) },
+    // 한 곳에서만 잠깐 뜬 키워드는 검색엔진 색인에서 제외 (얇은 페이지 방지)
+    robots: d.appearances.length < 2 ? { index: false } : undefined,
+  };
+}
+
+async function Detail({ params }: { params: Props["params"] }) {
+  const { locale: l, slug } = await params;
+  const locale: Locale = hasLocale(l) ? l : "en";
+  const t = DICT[locale];
+  const d = await getTopicDetail(decode(slug), locale);
+  if (!d) return <p className="px-5 py-10 text-muted">{t.notFound}</p>;
+
+  const shown = d.appearances.slice(0, 8);
+  const cat = categoryName(d.category, locale);
+  return (
+    <article>
+      <div className="px-5 pt-4">
+        {cat && <div className="mb-2 text-xs text-faint">{cat}</div>}
+        <h1 className="font-serif text-[30px] leading-[1.3] font-bold">{d.title}</h1>
+        <p className="mt-2 text-[13px] text-faint">
+          {[d.englishName && d.englishName !== d.title ? d.englishName : null, t.searchedIn(d.countryCount)].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+
+      {d.summary && (
+        <>
+          <p className="px-5 pt-6 font-serif text-[17px] leading-[1.9]">{d.summary}</p>
+          <p className="px-5 pt-3 pb-2 text-xs text-faint">{d.news.length ? t.aiNote : t.aiNoteNoNews}</p>
+        </>
+      )}
+
+      {d.news.length > 0 && (
+        <section className="mx-5 mt-6 border-t border-line pt-5">
+          <h2 className="text-[13px] font-semibold">{t.relatedNews}</h2>
+          <ul className="mt-2">
+            {d.news.map((n) => (
+              <li key={n.url} className="py-2.5">
+                <a href={n.url} target="_blank" rel="noopener noreferrer nofollow" className="text-[15px] leading-snug hover:underline">
+                  {n.title}
+                </a>
+                {n.publisher && <div className="mt-0.5 text-xs text-faint">{n.publisher}</div>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {shown.length > 0 && (
+        <section className="mx-5 mt-6 border-t border-line pt-5">
+          <h2 className="text-[13px] font-semibold">{t.whereTrending}</h2>
+          <ul className="mt-2 text-[15px] leading-[2] text-muted">
+            {shown.map((a) => (
+              <li key={`${a.source}-${a.scope}`}>
+                <Link href={`/${locale}/country/${a.scope.toLowerCase()}`} className="hover:text-fg hover:underline">
+                  {t.rankIn(getCountry(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.rank)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {d.appearances.length > shown.length && (
+            <p className="text-sm text-faint">{t.othersN(d.appearances.length - shown.length)}</p>
+          )}
+        </section>
+      )}
+
+      {d.terms.length > 0 && (
+        <p className="mx-5 mt-6 border-t border-line pt-5 text-xs leading-relaxed text-faint">
+          {t.originalTerm}: {d.terms.join(", ")}
+        </p>
+      )}
+    </article>
+  );
+}
+
+export default async function KeywordPage({ params }: Props) {
+  // 언어는 미리 알려진 값(root param)이라 바로 읽고, 키워드는 아래 Suspense 안에서 읽는다
+  const l = await rootLocale();
+  const locale: Locale = hasLocale(l) ? l : "en";
+  return (
+    <>
+      <div className="px-5 pt-3 text-[13px] text-faint">
+        <Link href={`/${locale}`} className="hover:text-fg">
+          ← {DICT[locale].backToWorld}
+        </Link>
+      </div>
+      <Suspense fallback={<div className="h-64" />}>
+        <Detail params={params} />
+      </Suspense>
+    </>
+  );
+}

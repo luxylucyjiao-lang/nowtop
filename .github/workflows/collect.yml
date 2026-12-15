@@ -1,0 +1,41 @@
+# 1시간 30분마다 인기 검색어 수집 → AI 정리 → 종합 순위 계산 → 오래된 기록 정리
+# (비공개 저장소 무료 한도 월 2,000분 안에서 운영: 하루 16번 × 30일 = 480번)
+# 비밀값은 GitHub 저장소 Settings → Secrets and variables → Actions 에 넣는다 (코드에는 없음)
+name: collect
+
+on:
+  schedule:
+    # "90분마다"는 한 줄로 쓸 수 없어서 3시간 간격 예약 두 개를 1시간 30분 어긋나게 둔다 (UTC 기준)
+    # → 0:07, 1:37, 3:07, 4:37, 6:07 … 하루 16번. 정각은 GitHub이 붐벼서 피함
+    - cron: "7 0-21/3 * * *"
+    - cron: "37 1-22/3 * * *"
+  workflow_dispatch: {} # Actions 화면에서 "Run workflow" 버튼으로 직접 실행
+
+# 앞선 수집이 아직 돌고 있으면 새 수집은 기다렸다가 실행 (동시에 두 개가 돌지 않게)
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx collector/run.ts
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          COLLECTOR_CONTACT_EMAIL: ${{ secrets.COLLECTOR_CONTACT_EMAIL }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

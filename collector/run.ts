@@ -1,0 +1,178 @@
+// 수집기 실행 진입점.
+//   npx tsx collector/run.ts                       전체 수집 + 종합 순위 계산
+//   npx tsx collector/run.ts --dry                 DB 저장 없이 결과만 출력
+//   npx tsx collector/run.ts --only=baidu --scopes=KR,US --force
+//   npx tsx collector/run.ts --ai-only             수집 없이 AI 정리 + 종합 순위 계산
+//   npx tsx collector/run.ts --no-ai               AI 정리 건너뜀
+// 소스끼리는 동시에, 한 소스 안의 지역은 순서대로(간격 두고) 수집한다.
+// 소스·지역 하나가 실패해도 나머지는 계속 저장된다.
+import { config } from "dotenv";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { SOURCES, type SourceId } from "../config/sources";
+import { sleep } from "./lib/http";
+import { joinCjkSpaces, toSlug } from "./normalize";
+import { mergeSimilarTopics } from "./ai/merge";
+import { cleanupOldData } from "./cleanup";
+import { processPendingKeywords } from "./ai/process";
+import { computeGlobalRanking } from "./ranking";
+import { adminClient, finishRun, lastOkRunAt, saveList, startRun, type RankedItem } from "./store";
+import { baidu } from "./sources/baidu";
+import { googleTrends } from "./sources/googleTrends";
+import type { CollectedItem, SourceModule } from "./sources/types";
+import { wikipedia } from "./sources/wikipedia";
+import { youtube } from "./sources/youtube";
+
+config({ path: ".env.local", quiet: true });
+
+const MODULES: SourceModule[] = [googleTrends, wikipedia, baidu, youtube];
+
+const args = new Map(
+  process.argv.slice(2).map((a) => {
+    const [k, v] = a.replace(/^--/, "").split("=");
+    return [k, v ?? "true"] as const;
+  }),
+);
+const DRY = args.has("dry");
+const FORCE = args.has("force");
+const ONLY = args.get("only")?.split(",");
+const SCOPES = args.get("scopes")?.split(",").map((s) => s.toUpperCase());
+const NO_AI = args.has("no-ai");
+const AI_ONLY = args.has("ai-only"); // 수집 없이 AI 정리 + 순위 계산만
+
+// 정규화 → 중복 제거 → 순위 매기기 → 저장 개수 제한
+function rank(sourceId: SourceId, items: CollectedItem[]): RankedItem[] {
+  const seen = new Set<string>();
+  const out: RankedItem[] = [];
+  for (const it of items) {
+    const text = joinCjkSpaces((it.text ?? it.rawTitle).trim());
+    const slug = toSlug(text);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    out.push({
+      rank: out.length + 1,
+      slug,
+      text,
+      lang: it.lang ?? null,
+      rawTitle: it.rawTitle,
+      traffic: it.traffic ?? null,
+      url: it.url ?? null,
+      extra: it.extra ?? {},
+      news: (it.news ?? []).slice(0, 5).map((n) => ({
+        title: n.title,
+        publisher: n.publisher ?? null,
+        url: n.url,
+        publishedAt: n.publishedAt ?? null,
+      })),
+    });
+    if (out.length >= SOURCES[sourceId].keep) break;
+  }
+  return out;
+}
+
+type Result = { source: SourceId; scope: string; status: "ok" | "failed" | "skipped"; count: number; error?: string };
+
+async function runScope(db: SupabaseClient | null, mod: SourceModule, scope: string): Promise<Result> {
+  const base = { source: mod.id, scope };
+  if (db && !FORCE) {
+    const last = await lastOkRunAt(db, mod.id, scope);
+    const minGapMs = (SOURCES[mod.id].intervalHours - 0.5) * 3600e3;
+    if (last && Date.now() - last.getTime() < minGapMs) return { ...base, status: "skipped", count: 0 };
+  }
+
+  const runId = db ? await startRun(db, mod.id, scope) : 0;
+  try {
+    const list = await mod.collect(scope);
+    const items = rank(mod.id, list.items);
+    if (!items.length) throw new Error("수집 결과 0건");
+    if (db) {
+      await saveList(db, mod.id, scope, list.collectedAt ?? new Date(), runId, items);
+      await finishRun(db, runId, "ok", items.length);
+    } else {
+      console.log(`\n[${mod.id} ${scope}] ${items.length}건`);
+      for (const i of items.slice(0, 5)) console.log(`  ${i.rank}. ${i.text}  (${i.slug}, ${i.lang ?? "-"}, 뉴스 ${i.news.length})`);
+    }
+    return { ...base, status: "ok", count: items.length };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // 같은 날짜 목록이 이미 저장된 경우(위키백과)는 실패가 아니라 건너뜀
+    const status = /duplicate key/i.test(msg) ? "skipped" : "failed";
+    if (db) await finishRun(db, runId, status, 0, msg);
+    return { ...base, status, count: 0, error: status === "failed" ? msg : undefined };
+  }
+}
+
+async function runSource(db: SupabaseClient | null, mod: SourceModule): Promise<Result[]> {
+  const results: Result[] = [];
+  const scopes = mod.scopes().filter((s) => !SCOPES || SCOPES.includes(s));
+  for (const [i, scope] of scopes.entries()) {
+    if (i > 0 && mod.delayMs) await sleep(mod.delayMs);
+    results.push(await runScope(db, mod, scope));
+  }
+  return results;
+}
+
+async function main() {
+  const db = DRY ? null : adminClient();
+  const mods = AI_ONLY ? [] : MODULES.filter((m) => SOURCES[m.id].enabled && (!ONLY || ONLY.includes(m.id)));
+
+  const settled = await Promise.allSettled(mods.map((m) => runSource(db, m)));
+  const results = settled.flatMap((s, i) =>
+    s.status === "fulfilled"
+      ? s.value
+      : [{ source: mods[i].id, scope: "*", status: "failed" as const, count: 0, error: String(s.reason) }],
+  );
+
+  console.log("\n=== 수집 결과 ===");
+  for (const id of new Set(results.map((r) => r.source))) {
+    const rs = results.filter((r) => r.source === id);
+    const n = (st: string) => rs.filter((r) => r.status === st).length;
+    console.log(`${id}: 성공 ${n("ok")} / 건너뜀 ${n("skipped")} / 실패 ${n("failed")} (항목 ${rs.reduce((a, r) => a + r.count, 0)}개)`);
+    for (const r of rs.filter((r) => r.status === "failed")) console.log(`  ✗ ${r.scope}: ${r.error}`);
+  }
+
+  // AI 정리 (새 키워드 → 이슈 묶음·카테고리·번역·설명). 실패해도 순위 계산은 계속한다.
+  if (db && !NO_AI) {
+    try {
+      const ai = await processPendingKeywords(db);
+      console.log(`\nAI 정리: 완료 ${ai.done} / 실패 ${ai.failed}${ai.models ? ` (${ai.models})` : ""}`);
+    } catch (e) {
+      console.log(`\nAI 정리 실패: ${e instanceof Error ? e.message : e}`);
+    }
+    // 비슷한 이슈 합치기는 AI 요청이 커서 3시간에 한 번만 (직접 AI만 돌릴 때는 항상)
+    if (AI_ONLY || new Date().getUTCHours() % 3 === 0) {
+      try {
+        const m = await mergeSimilarTopics(db);
+        console.log(`비슷한 이슈 합치기: ${m.merged}개 합침${m.model ? ` (${m.model})` : ""}`);
+      } catch (e) {
+        console.log(`비슷한 이슈 합치기 실패: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+  }
+
+  if (db && (AI_ONLY || results.some((r) => r.status === "ok"))) {
+    try {
+      console.log(`\n종합 순위 ${await computeGlobalRanking(db)}개 계산 완료`);
+    } catch (e) {
+      console.log(`\n종합 순위 계산 실패: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  // 오래된 기록 정리 (실패해도 수집 결과에는 영향 없음)
+  if (db && !AI_ONLY) {
+    try {
+      const c = await cleanupOldData(db);
+      if (c.snapshots || c.rankings || c.runs)
+        console.log(`오래된 기록 정리: 목록 ${c.snapshots}개, 종합 순위 ${c.rankings}회분, 수집 기록 ${c.runs}개`);
+    } catch (e) {
+      console.log(`오래된 기록 정리 실패: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  // 전부 실패했을 때만 오류 종료 (GitHub Actions에서 알림)
+  if (results.length && results.every((r) => r.status === "failed")) process.exitCode = 1;
+}
+
+main().catch((e) => {
+  console.error("수집기 실행 오류:", e instanceof Error ? e.message : e);
+  process.exitCode = 1;
+});

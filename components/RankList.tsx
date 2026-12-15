@@ -1,0 +1,68 @@
+import Link from "next/link";
+import { CATEGORIES } from "@/config/categories";
+import { SOURCES } from "@/config/sources";
+import type { RankItem } from "@/lib/data";
+import { DICT, type Locale } from "@/lib/i18n";
+
+export function categoryName(slug: string | null, locale: Locale) {
+  return CATEGORIES.find((c) => c.slug === slug)?.name[locale] ?? null;
+}
+
+function Row({ item, locale, withSummary, mode }: { item: RankItem; locale: Locale; withSummary: boolean; mode: "world" | "country" }) {
+  const t = DICT[locale];
+  const meta = [
+    mode === "world" ? t.countriesN(item.countryCount) : item.sources?.map((s) => SOURCES[s].name[locale]).join(", "),
+    categoryName(item.category, locale),
+  ].filter(Boolean);
+  return (
+    <li className="border-b border-line last:border-0">
+      <Link href={`/${locale}/keyword/${encodeURIComponent(item.slug)}`} prefetch={true} className="group block px-5 py-5">
+        <div className="mb-1 text-[13px] tabular-nums text-faint">{item.rank}</div>
+        <h3 className="font-serif text-[19px] font-bold leading-snug group-hover:underline group-hover:underline-offset-4">{item.title}</h3>
+        {item.original && <div className="mt-0.5 text-[13px] text-faint">{item.original}</div>}
+        {withSummary && item.summary && <p className="mt-1.5 text-[15px] leading-relaxed text-muted">{item.summary}</p>}
+        <div className="mt-2 text-xs text-faint">{meta.join(" · ")}</div>
+      </Link>
+    </li>
+  );
+}
+
+export function RankList({
+  items,
+  locale,
+  firstScreen,
+  summaries,
+  mode,
+}: {
+  items: RankItem[];
+  locale: Locale;
+  firstScreen: number; // 처음에 보이는 개수 (나머지는 "더 보기"로 펼침)
+  summaries: number; // 설명을 붙일 상위 개수
+  mode: "world" | "country";
+}) {
+  const t = DICT[locale];
+  if (!items.length) return <p className="px-5 py-10 text-muted">{t.noData}</p>;
+  const head = items.slice(0, firstScreen);
+  const tail = items.slice(firstScreen);
+  return (
+    <>
+      <ol>
+        {head.map((it) => (
+          <Row key={it.slug} item={it} locale={locale} withSummary={it.rank <= summaries} mode={mode} />
+        ))}
+      </ol>
+      {tail.length > 0 && (
+        <details className="group border-t border-line">
+          <summary className="cursor-pointer list-none px-5 py-4 text-center text-sm text-muted hover:text-fg group-open:hidden">
+            {t.showMore(items.length)}
+          </summary>
+          <ol>
+            {tail.map((it) => (
+              <Row key={it.slug} item={it} locale={locale} withSummary={false} mode={mode} />
+            ))}
+          </ol>
+        </details>
+      )}
+    </>
+  );
+}

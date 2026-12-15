@@ -199,6 +199,8 @@ async function main() {
       const c = await cleanupOldData(db);
       if (c.snapshots || c.rankings || c.runs)
         console.log(`오래된 기록 정리: 목록 ${c.snapshots}개, 종합 순위 ${c.rankings}회분, 수집 기록 ${c.runs}개`);
+      if (c.youtubeItems || c.youtubeKeywords)
+        console.log(`30일 지난 유튜브 정보 정리: 항목 ${c.youtubeItems}개, 검색어 ${c.youtubeKeywords}개`);
     } catch (e) {
       console.log(`오래된 기록 정리 실패: ${e instanceof Error ? e.message : e}`);
     }

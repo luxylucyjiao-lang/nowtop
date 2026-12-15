@@ -1,14 +1,6 @@
-// 페이지 맨 아래: 안내 링크 · 데이터 출처 · 저작권
+// 페이지 맨 아래: 안내 링크 · 저작권 (데이터 출처와 라이선스는 '순위는 이렇게 매깁니다' 페이지에)
 import Link from "next/link";
 import { DICT, SITE_NAME, type Locale } from "@/lib/i18n";
-
-// 순위 데이터를 가져오는 곳 (위키백과 조회수 자료는 위키미디어 공개 자료)
-const DATA_SOURCES = [
-  { name: "Google Trends", href: "https://trends.google.com/trending" },
-  { name: "YouTube", href: "https://www.youtube.com/feed/trending" },
-  { name: "Wikipedia (Wikimedia)", href: "https://wikimedia.org/api/rest_v1/" },
-  { name: "Baidu", href: "https://top.baidu.com/" },
-];
 
 // 문의 주소는 .env.local 의 CONTACT_EMAIL (비어 있으면 문의 링크를 숨긴다)
 const CONTACT = process.env.CONTACT_EMAIL?.trim();
@@ -45,17 +37,6 @@ export function Footer({ locale }: { locale: Locale }) {
           </span>
         )}
       </nav>
-      <p className="mt-3">
-        {t.dataFrom}:{" "}
-        {DATA_SOURCES.map((s, i) => (
-          <span key={s.name}>
-            {i > 0 && " · "}
-            <a href={s.href} target="_blank" rel="noopener noreferrer" className="hover:text-fg">
-              {s.name}
-            </a>
-          </span>
-        ))}
-      </p>
       <p className="mt-3">{t.footer}</p>
       <p className="mt-3">
         © 2026 {SITE_NAME} · {t.trademark}

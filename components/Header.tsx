@@ -7,7 +7,8 @@ import { DICT, SITE_NAME, type Locale } from "@/lib/i18n";
 
 export function Header({ locale }: { locale: Locale }) {
   return (
-    <header className="flex items-baseline justify-between px-5 pt-6 pb-2">
+    // 위쪽에 고정 (높이 h-16을 RegionTabs가 sticky top-16으로 이어 붙는다)
+    <header className="sticky top-0 z-30 flex h-16 items-baseline justify-between bg-bg px-5 pt-6 pb-2">
       <Link href={`/${locale}`} className="font-serif text-[26px] font-black tracking-[-0.02em]">
         {SITE_NAME}
       </Link>

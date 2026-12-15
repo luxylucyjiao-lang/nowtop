@@ -35,7 +35,11 @@ export function LangSwitch({ locale, label }: { locale: Locale; label: string })
         aria-label={label}
         className="flex cursor-pointer list-none items-center gap-1 text-faint hover:text-fg [&::-webkit-details-marker]:hidden"
       >
-        <span aria-hidden>🌐</span>
+        {/* 지구본 (선 하나 색으로, 글자색을 따른다) */}
+        <svg aria-hidden viewBox="0 0 24 24" className="size-[13px] self-center" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" />
+        </svg>
         <span className="text-fg">{LOCALE_NAMES[locale]}</span>
         <span aria-hidden className="text-[10px]">▾</span>
       </summary>

@@ -6,6 +6,7 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "@fontsource/noto-serif-kr/700.css";
 import "@fontsource/noto-serif-kr/900.css";
 import Link from "next/link";
+import Script from "next/script";
 import { notFound } from "next/navigation";
 import { LOCALES } from "@/config/limits";
 import { Header } from "@/components/Header";
@@ -34,10 +35,11 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[lo
   return (
     // data-theme은 아래 스크립트가 화면을 그리기 전에 바꾸므로 서버 화면과 달라도 경고하지 않게 한다
     <html lang={locale} className="antialiased" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
-      </head>
       <body className="min-h-dvh">
+        {/* 화면을 그리기 전에 밝은/어두운 화면을 정한다 (Next가 <head>에 넣어 준다) */}
+        <Script id="theme-init" strategy="beforeInteractive">
+          {THEME_INIT}
+        </Script>
         <div className="mx-auto max-w-[680px]">
           <NavTracker />
           <Header locale={locale} />

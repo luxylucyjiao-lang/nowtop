@@ -56,3 +56,13 @@ body {
 body:has(dialog[open]) {
   overflow: hidden;
 }
+
+/* 옆으로 미는 메뉴 줄 (나라 탭, 카테고리, 플랫폼): 가로로만 밀리고 스크롤 막대는 숨김 */
+.scroll-strip {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.scroll-strip::-webkit-scrollbar {
+  display: none;
+}

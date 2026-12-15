@@ -49,7 +49,7 @@ export function RegionTabs({ locale, active, quick }: { locale: Locale; active: 
   ];
   return (
     <>
-      <nav className="flex gap-5 overflow-x-auto border-b border-line px-5 text-[15px] whitespace-nowrap">
+      <nav className="scroll-strip sticky top-16 z-20 flex gap-5 border-b border-line bg-bg px-5 text-[15px] whitespace-nowrap">
         {tabs.map((tab) => (
           <Link
             key={tab.key}

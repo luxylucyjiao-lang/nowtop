@@ -21,7 +21,7 @@ export function Chips({
   if (variant === "text") {
     return (
       <nav aria-label={label} className="px-5 pb-2">
-        <div className="flex gap-4 overflow-x-auto py-1 text-[13px] whitespace-nowrap">
+        <div className="scroll-strip flex gap-4 py-1 text-[13px] whitespace-nowrap">
           {chips.map((c) => (
             <Link
               key={c.key}
@@ -38,7 +38,7 @@ export function Chips({
   }
   return (
     <nav aria-label={label} className="px-5 pt-2 pb-3">
-      <div className="flex gap-5 overflow-x-auto text-[14px] whitespace-nowrap shadow-[inset_0_-1px_0_var(--color-line)]">
+      <div className="scroll-strip flex gap-5 text-[14px] whitespace-nowrap shadow-[inset_0_-1px_0_var(--color-line)]">
         {chips.map((c) => (
           <Link
             key={c.key}

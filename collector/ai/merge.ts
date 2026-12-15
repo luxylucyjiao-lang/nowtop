@@ -6,6 +6,7 @@ import { callJson } from "./providers";
 const SYSTEM = `You deduplicate topics on a trending-topics website. You get a list of topics (id, English name, category).
 Find groups of topics that refer to the SAME real-world subject or event, e.g. "Meta outage", "Instagram outage" and "WhatsApp down" happening together; "Avengers: Doomsday" and "Avengers Doomsday trailer".
 Be conservative: do NOT group merely related things (a film and its actor, two different matches of the same team, a game and its sequel, a company and its product in general).
+Never group everyday searches about different places (weather, lottery results, exchange rates, fuel prices of different cities or countries); only a named storm or disaster is one shared event.
 For each group pick "keep": the id whose name is the best general name. Return JSON {"groups":[{"keep":id,"merge":[ids]}]}; return {"groups":[]} if none.`;
 
 export async function mergeSimilarTopics(db: SupabaseClient): Promise<{ merged: number; model?: string }> {

@@ -18,7 +18,7 @@ function cacheRankings() {
   cacheTag("rankings");
 }
 
-type Loc = { locale: string; title: string; summary: string | null };
+type Loc = { locale: string; title: string; summary: string | null; tagline: string | null };
 type TopicRow = { id: number; slug: string; name: string; category: string | null; topic_localizations: Loc[] };
 type KeywordRow = { id: number; slug: string; text: string; category: string | null; topic_id: number | null };
 
@@ -27,6 +27,7 @@ export type RankItem = {
   slug: string;
   title: string;
   summary: string | null;
+  tagline?: string | null; // "왜 떴는지" 짧은 문구
   category: string | null;
   countryCount: number;
   sourceCount: number;
@@ -84,7 +85,7 @@ function withHistory(key: string, rank: number, h: Awaited<ReturnType<typeof ran
 
 function localize(t: TopicRow | null, locale: Locale) {
   const l = t?.topic_localizations?.find((x) => x.locale === locale) ?? t?.topic_localizations?.find((x) => x.locale === "en");
-  return { title: l?.title ?? t?.name ?? "", summary: l?.summary ?? null };
+  return { title: l?.title ?? t?.name ?? "", summary: l?.summary ?? null, tagline: l?.tagline || null };
 }
 
 function coverage(snaps: Map<number, Snap>) {
@@ -109,7 +110,7 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
   const { data, error } = await client
     .from("global_rankings")
     .select(
-      "rank, topic_id, keyword_id, country_count, source_count, topics(id, slug, name, category, topic_localizations(locale, title, summary)), keywords(id, slug, text, category, topic_id)",
+      "rank, topic_id, keyword_id, country_count, source_count, topics(id, slug, name, category, topic_localizations(locale, title, summary, tagline)), keywords(id, slug, text, category, topic_id)",
     )
     .eq("computed_at", computedAt)
     .order("rank")
@@ -126,6 +127,7 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
       slug: t?.slug ?? k?.slug ?? "",
       title: loc.title || k?.text || "",
       summary: loc.summary,
+      tagline: loc.tagline,
       category: t?.category ?? k?.category ?? null,
       countryCount: r.country_count,
       sourceCount: r.source_count,
@@ -180,7 +182,7 @@ export async function getCountryRanking(code: string, locale: Locale, limit: num
   if (topicIds.length) {
     const { data: tp } = await client
       .from("topics")
-      .select("id, slug, name, category, topic_localizations(locale, title, summary)")
+      .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
       .in("id", topicIds);
     for (const t of (tp ?? []) as TopicRow[]) topics.set(t.id, t);
   }
@@ -194,6 +196,7 @@ export async function getCountryRanking(code: string, locale: Locale, limit: num
       slug: t?.slug ?? g.keyword.slug,
       title,
       summary: loc.summary,
+      tagline: loc.tagline,
       category: t?.category ?? g.keyword.category,
       countryCount: 1,
       sourceCount: g.sources.size,
@@ -218,7 +221,7 @@ export async function getTopicDetail(slug: string, locale: Locale) {
   let keywords: KeywordRow[] = [];
   const { data: t } = await client
     .from("topics")
-    .select("id, slug, name, category, topic_localizations(locale, title, summary)")
+    .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
     .eq("slug", slug)
     .maybeSingle();
   if (t) topic = t as TopicRow;
@@ -228,7 +231,7 @@ export async function getTopicDetail(slug: string, locale: Locale) {
     if (k.topic_id) {
       const { data: t2 } = await client
         .from("topics")
-        .select("id, slug, name, category, topic_localizations(locale, title, summary)")
+        .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
         .eq("id", k.topic_id)
         .maybeSingle();
       topic = (t2 as TopicRow) ?? null;

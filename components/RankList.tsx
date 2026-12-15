@@ -63,7 +63,13 @@ function Row({
           <span>{item.rank}</span>
           <RankChange item={item} locale={locale} />
         </div>
-        <h3 className="font-serif text-[19px] font-bold leading-snug group-hover:underline group-hover:underline-offset-4">{item.title}</h3>
+        <h3 className="font-serif text-[19px] font-bold leading-snug">
+          <span className="group-hover:underline group-hover:underline-offset-4">{item.title}</span>
+          {/* 설명이 함께 보이는 줄(상위 몇 개)은 짧은 문구를 생략 */}
+          {!withSummary && item.tagline && (
+            <span className="ml-2 align-[1px] font-sans text-[14px] font-normal text-muted">{item.tagline}</span>
+          )}
+        </h3>
         {item.original && <div className="mt-0.5 text-[13px] text-faint">{item.original}</div>}
         {withSummary && item.summary && <p className="mt-1.5 text-[15px] leading-relaxed text-muted">{item.summary}</p>}
         <div className="mt-2 text-xs text-faint">{meta.join(" · ")}</div>

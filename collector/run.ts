@@ -13,6 +13,7 @@ import { sleep } from "./lib/http";
 import { joinCjkSpaces, toSlug } from "./normalize";
 import { mergeSimilarTopics } from "./ai/merge";
 import { cleanupOldData } from "./cleanup";
+import { fillTaglines } from "./ai/tagline";
 import { processPendingKeywords } from "./ai/process";
 import { computeGlobalRanking } from "./ranking";
 import { adminClient, finishRun, lastOkRunAt, saveList, startRun, type RankedItem } from "./store";
@@ -157,6 +158,15 @@ async function main() {
       console.log(`\n종합 순위 ${await computeGlobalRanking(db)}개 계산 완료`);
     } catch (e) {
       console.log(`\n종합 순위 계산 실패: ${e instanceof Error ? e.message : e}`);
+    }
+    // 순위에 보이는 이슈에 "왜 떴는지" 짧은 문구 붙이기 (최대 2분)
+    if (!NO_AI) {
+      try {
+        const tg = await fillTaglines(db);
+        if (tg.done) console.log(`짧은 문구: ${tg.done}개 이슈${tg.model ? ` (${tg.model})` : ""}`);
+      } catch (e) {
+        console.log(`짧은 문구 실패: ${e instanceof Error ? e.message : e}`);
+      }
     }
   }
 

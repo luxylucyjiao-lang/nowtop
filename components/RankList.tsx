@@ -82,8 +82,8 @@ function Row({
         </div>
         <h3 className="font-serif text-[19px] font-bold leading-snug">
           <span className="group-hover:underline group-hover:underline-offset-4">{item.title}</span>
-          {/* 설명이 함께 보이는 줄(상위 몇 개)은 짧은 문구를 생략 */}
-          {!withSummary && item.tagline && (
+          {/* 왜 떴는지 짧은 문구 (설명이 함께 보이는 상위 줄에도 표시: 설명이 배경 설명일 때 이유가 빠지지 않게) */}
+          {item.tagline && (
             <span className="ml-2 align-[1px] font-sans text-[14px] font-normal text-muted">{item.tagline}</span>
           )}
         </h3>

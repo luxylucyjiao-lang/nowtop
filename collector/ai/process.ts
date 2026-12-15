@@ -45,8 +45,8 @@ Rules for "ko.summary": always end every sentence in the polite "~습니다/~입
 Rules for "topic": one real-world subject per topic. An outage of several apps of one company is ONE topic (e.g. "Meta outage" covers Instagram, Facebook and WhatsApp being down); a plain app name searched during that outage belongs to that topic too.
 Everyday searches that people make in every country regardless of news (weather, lottery results, exchange rates, fuel prices, the time, translation, TV schedules, a site's login page) are NOT one shared world topic. Make such a topic specific to the place it is about, using seenIn and the term itself: e.g. "погода челябинск" → "Chelyabinsk weather", "loterías y apuestas" seen in ES → "Lottery results (Spain)". Reuse an existing topic for these ONLY if it is about the very same place. A named storm, heatwave or disaster IS a real event and may be shared across countries.
 If an item has "notTopic", it was checked and is NOT about that topic: never use that name for it.
-Evidence per item: "news" (recent headlines), "seenIn" (where it trends), "channel" and "videoDescription" (for videos), "encyclopedia" (Wikipedia intro: tells WHAT the subject is, not why it trends now).
-Rules for "summary": say what the subject is and why it is trending, using ONLY the given evidence. When a news headline tells why it is in the news now (a poll, a release, a match result, a statement...), that reason MUST be the main point; background facts like a birthplace come second or are left out. If the evidence does not explain why, describe only what the subject is, in neutral terms. Never invent events, dates or numbers. Mention a death, crime, accusation, injury or arrest ONLY if a given headline states it explicitly. Do not copy headlines word for word. Max ${AI.summaryMaxChars} characters.
+Input also has "today" (date). Evidence per item: "news" (recent headlines), "seenIn" (where it trends), "channel" and "videoDescription" (for videos), "encyclopedia" (Wikipedia intro: tells WHAT the subject is, not why it trends now).
+Rules for "summary": say what the subject is and why it is trending, using ONLY the given evidence. When a news headline tells why it is in the news now (a poll, a release, a match result, a statement...), that reason MUST be the main point; background facts like a birthplace come second or are left out. If the evidence does not explain why, describe only what the subject is, in neutral terms. Never invent events, dates or numbers. Mention a crime, accusation, injury or arrest ONLY if a given headline states it explicitly. A death may also be stated when the encyclopedia gives a death date in the current year or describes the person with a lifespan ending this year (e.g. "(1939–2026)"); then the death MUST be the first point. Do not copy headlines word for word. Max ${AI.summaryMaxChars} characters.
 Return JSON: {"items":[...]} with exactly one object per input id.`;
 
 function chunk<T>(arr: T[], n: number): T[][] {
@@ -194,7 +194,8 @@ export async function processPendingKeywords(
       console.log(`  AI 시간 제한(${AI.timeBudgetMin}분) 도달 — 남은 키워드는 다음 수집 때 처리`);
       break;
     }
-    const user = JSON.stringify({ existingTopics: existing, items: batch });
+    // today: 위키백과 생몰년(예: 1939–2026)으로 올해 별세를 알아볼 수 있게
+    const user = JSON.stringify({ today: new Date().toISOString().slice(0, 10), existingTopics: existing, items: batch });
     let result;
     try {
       result = await callJson(SYSTEM, user, until);

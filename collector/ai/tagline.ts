@@ -2,7 +2,7 @@
 // 설명(summary)과 검색어·뉴스 제목만 근거로 쓴다. 이유를 모르면 "무엇/누구인지"를 짧게 쓴다.
 // 그래도 쓸 말이 없으면 빈 문자열로 저장해 다시 묻지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { AI_LOCALES as LOCALES } from "../../config/limits";
+import { AI_LOCALES as LOCALES, TRANSLATED_LOCALES } from "../../config/limits";
 import { latestShownItems, latestSnapshots } from "../ranking";
 import { mapLimit, wikiIntro } from "./evidence";
 import { callJson } from "./providers";
@@ -23,6 +23,7 @@ For a match ("A vs B"), never repeat the team names: give the result, competitio
 When a person died, the death is the phrase (e.g. "87세로 별세" / "Dies at 87"), not their famous role.
 Korean: at most ${MAX_LEN.ko} characters, headline style without a sentence ending. English: at most ${MAX_LEN.en} characters.
 Do not repeat the topic name. Use ONLY facts in the input. Return "" only if the input says nothing useful.
+Also return "summary": {${LOCALES.map((l) => `"${l}"`).join(", ")}} for each topic. If your phrase gives a recent event (a death, release, match result, election, announcement...), the summary's FIRST sentence must be about that event (never put the event at the end after a background description), then say briefly who or what it is (e.g. "Lee Majors, the American actor best known for The Six Million Dollar Man, has died at 87." / "\"6백만 달러의 사나이\"로 유명한 미국 배우 리 메이저스가 87세로 별세했습니다."). If the given summary already starts with why it trends, or there is no event, return the given summary unchanged. 1-2 sentences, Korean ends in ~습니다/~입니다, names as in "name", only facts in the input.
 Return JSON {"items":[...]} with one object per input id.`;
 
 // 근거: 이 이슈에 묶인 검색어(유튜브는 영상 제목)와 뉴스 제목 몇 개
@@ -132,7 +133,7 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
       console.log(`  문구 만들기 중단: ${e instanceof Error ? e.message : e}`);
       break;
     }
-    const updates: { id: number; locale: string; tagline: string }[] = [];
+    const updates: { id: number; locale: string; tagline: string; summary?: string }[] = [];
     for (const o of parsed.items ?? []) {
       const id = Number(o.id);
       const rows = pending.get(id);
@@ -143,14 +144,25 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
         // 이름이 문구 안에 그대로 들어 있으면 빼고, 남는 게 너무 짧으면 버림
         if (v.includes(r.title)) v = v.replace(r.title, "").replace(/^[\s·:,-]+|[\s·:,-]+$/g, "");
         v = v.replace(/ 대 /g, " vs ");
-        if (v.length > max + 6 || v.length < 3) v = "";
-        updates.push({ id, locale: r.locale, tagline: v });
+        if (v.length > max + 6 || v.length < 2) v = ""; // "별세"처럼 두 글자도 허용
+        // 설명이 이유를 빠뜨렸으면 이유부터 시작하는 설명으로 바꾼다
+        const fix = (o.summary as Record<string, unknown> | undefined)?.[r.locale];
+        const given = (r.summary ?? "").trim();
+        const summary = typeof fix === "string" && fix.trim().length >= 10 && fix.trim() !== given ? fix.trim().slice(0, 400) : undefined;
+        updates.push({ id, locale: r.locale, tagline: v, ...(v && summary ? { summary } : {}) });
       }
     }
     await mapLimit(updates, 10, async (u) => {
-      const { error } = await db.from("topic_localizations").update({ tagline: u.tagline }).eq("topic_id", u.id).eq("locale", u.locale);
+      const patch = u.summary ? { tagline: u.tagline, summary: u.summary } : { tagline: u.tagline };
+      const { error } = await db.from("topic_localizations").update(patch).eq("topic_id", u.id).eq("locale", u.locale);
       if (error) throw new Error(`문구 저장 실패: ${error.message}`);
     });
+    // 영어 설명이 바뀐 이슈는 다른 언어 번역을 지워 다음 번역 단계에서 새 설명으로 다시 옮긴다
+    const changed = [...new Set(updates.filter((u) => u.summary && u.locale === "en").map((u) => u.id))];
+    if (changed.length) {
+      const { error } = await db.from("topic_localizations").delete().in("topic_id", changed).in("locale", TRANSLATED_LOCALES);
+      if (error) throw new Error(`번역 초기화 실패: ${error.message}`);
+    }
     done += new Set(updates.map((u) => u.id)).size;
   }
   return { done, model };

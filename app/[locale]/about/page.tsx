@@ -108,7 +108,7 @@ export default async function AboutPage({ params }: PageProps<"/[locale]/about">
             <tr key={id} className="border-b border-line">
               <td className="py-2">{SOURCES[id].name[locale]}</td>
               <td className="py-2 tabular-nums">{SOURCES[id].weight}</td>
-              <td className="py-2">{x.upTo(SOURCES[id].show)}</td>
+              <td className="py-2">{x.upTo(SOURCES[id].worldTop)}</td>
             </tr>
           ))}
         </tbody>

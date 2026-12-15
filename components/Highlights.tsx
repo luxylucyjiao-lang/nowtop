@@ -4,6 +4,7 @@ import { DICT, type Locale } from "@/lib/i18n";
 import { RankChange, hoursOnList } from "./RankList";
 
 const MAX = 5;
+const RISING_TOP_RANK = 5;
 const LONGEST_MIN_HOURS = 3; // 이보다 짧으면 "가장 오래 머문 것"을 보여주지 않음 (기록이 쌓이기 전)
 
 function Box({
@@ -53,8 +54,12 @@ export function Highlights({
   firstScreen: number;
 }) {
   const t = DICT[locale];
-  // 첫 화면에 이미 NEW로 보이는 것은 빼고, 그 아래에서 새로 들어온 것만
-  const rising = items.filter((it) => it.change === "new" && it.rank > firstScreen).slice(0, MAX);
+  // 첫 화면에 이미 NEW로 보이는 것은 빼고, 그 아래에서 새로 들어온 것만.
+  // 한 나라 목록 아래쪽의 소소한 화제는 빼고, 2개국 이상이거나 어느 목록에서든 5위 안에 든 것만
+  const rising = items
+    .filter((it) => it.change === "new" && it.rank > firstScreen)
+    .filter((it) => it.countryCount >= 2 || (it.top?.rank ?? 99) <= RISING_TOP_RANK)
+    .slice(0, MAX);
   const longest = items
     .filter((it) => it.change !== "new" && (hoursOnList(it, asOf) ?? 0) >= LONGEST_MIN_HOURS)
     .sort((a, b) => a.since!.localeCompare(b.since!) || a.rank - b.rank)

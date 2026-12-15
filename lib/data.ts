@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
 import { latestShownItems, latestSnapshots, type Snap } from "@/collector/ranking";
 import { SOURCE_IDS, SOURCES, type SourceId } from "@/config/sources";
-import { itemScore, scopeMaxScores, worldScore } from "@/lib/scoring";
+import { CATEGORY_POWER, itemScore, scopeMaxScores, worldScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
 
 function db() {
@@ -197,7 +197,7 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
   for (const r of rows) {
     if (r.keywords?.is_sensitive) continue;
     const snap = snaps.get(r.snapshot_id)!;
-    const s = worldScore(snap.source_id, r.rank, snap.scope, max);
+    const s = worldScore(snap.source_id, r.rank, snap.scope, max, CATEGORY_POWER);
     if (s <= 0) continue;
     const topicId = r.keywords?.topic_id ?? null;
     const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;

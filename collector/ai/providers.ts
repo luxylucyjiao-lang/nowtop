@@ -12,6 +12,12 @@ class AiError extends Error {
 }
 
 const RETRY_WAITS_MS = [5_000, 15_000];
+const REQUEST_TIMEOUT_MS = 45_000; // 요청 하나가 이보다 오래 걸리면 포기
+const CALL_BUDGET_MS = 3 * 60_000; // callJson 한 번(모든 모델·재시도 포함)의 최대 시간
+
+// 남은 시간 안에서만 기다린다
+let deadline = Infinity;
+const remaining = () => deadline - Date.now();
 
 // 응답에 설명 문장이 섞여 와도 JSON 부분만 꺼낸다
 function extractJson(text: string): string {
@@ -22,12 +28,14 @@ function extractJson(text: string): string {
 
 async function post(url: string, headers: Record<string, string>, body: unknown, label: string) {
   let res: Response;
+  const timeout = Math.min(REQUEST_TIMEOUT_MS, remaining());
+  if (timeout < 5_000) throw new AiError(`${label}: 시간 초과로 건너뜀`, false);
   try {
     res = await fetch(url, {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(90_000),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch (e) {
     throw new AiError(`${label} 연결 실패: ${e instanceof Error ? e.message : e}`, true);
@@ -94,18 +102,26 @@ async function callModel(spec: ModelSpec, system: string, user: string): Promise
       return spec.provider === "gemini" ? await callGemini(spec.model, system, user) : await callGroq(spec.model, system, user);
     } catch (e) {
       if (!(e instanceof AiError) || !e.transient || attempt >= RETRY_WAITS_MS.length) throw e;
+      if (remaining() < RETRY_WAITS_MS[attempt] + 10_000) throw e; // 기다릴 시간이 없으면 다음 모델로
       await sleep(RETRY_WAITS_MS[attempt]);
     }
   }
 }
 
 // 설정된 순서대로 시도. 성공한 모델 이름과 응답, 그 앞에서 실패한 모델들의 오류를 돌려준다.
+// untilMs: 이 시각(밀리초)이 지나면 더 시도하지 않는다 (기본: 지금부터 3분)
 export async function callJson(
   system: string,
   user: string,
+  untilMs?: number,
 ): Promise<{ model: string; text: string; skipped: string[] }> {
+  deadline = Math.min(untilMs ?? Infinity, Date.now() + CALL_BUDGET_MS);
   const errors: string[] = [];
   for (const spec of AI_MODELS as readonly ModelSpec[]) {
+    if (remaining() < 10_000) {
+      errors.push("시간 초과");
+      break;
+    }
     try {
       const text = await callModel(spec, system, user);
       JSON.parse(text); // 형식이 깨진 응답이면 다음 모델로

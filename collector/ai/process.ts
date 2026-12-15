@@ -175,20 +175,21 @@ export async function processPendingKeywords(db: SupabaseClient): Promise<{ done
   let failed = 0;
   const modelUse = new Map<string, number>();
   const fallbackReasons = new Set<string>();
+  // AI 정리 전체 시간 제한. 다 못 한 키워드는 다음 수집 때 이어서 처리한다
+  const until = Date.now() + AI.timeBudgetMin * 60_000;
   for (const batch of chunk(inputs, AI.batchSize)) {
+    if (Date.now() > until - 30_000) {
+      console.log(`  AI 시간 제한(${AI.timeBudgetMin}분) 도달 — 남은 키워드는 다음 수집 때 처리`);
+      break;
+    }
     const user = JSON.stringify({ existingTopics: existing, items: batch });
     let result;
     try {
-      result = await callJson(SYSTEM, user);
-    } catch {
-      // 모든 모델이 실패 → 1분 쉬고 한 번 더. 그래도 실패하면 이번 수집은 중단, 다음 수집 때 이어서
-      await sleep(60_000);
-      try {
-        result = await callJson(SYSTEM, user);
-      } catch (e) {
-        console.log(`  AI 중단: ${e instanceof Error ? e.message : e}`);
-        break;
-      }
+      result = await callJson(SYSTEM, user, until);
+    } catch (e) {
+      // 모든 모델이 실패 → 이번 수집은 여기서 멈추고 다음 수집 때 이어서
+      console.log(`  AI 중단: ${e instanceof Error ? e.message : e}`);
+      break;
     }
     modelUse.set(result.model, (modelUse.get(result.model) ?? 0) + 1);
     result.skipped.forEach((s) => fallbackReasons.add(s.replace(/:.*$/, "")));

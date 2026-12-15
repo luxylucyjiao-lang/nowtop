@@ -75,7 +75,10 @@ async function runScope(db: SupabaseClient | null, mod: SourceModule, scope: str
   const base = { source: mod.id, scope };
   if (db && !FORCE) {
     const last = await lastOkRunAt(db, mod.id, scope);
-    const minGapMs = (SOURCES[mod.id].intervalHours - 0.5) * 3600e3;
+    // 하루 단위 소스(위키백과)는 새 날짜 목록이 언제 나올지 몰라 3시간마다 확인한다
+    // (이미 저장된 날짜면 '건너뜀'으로 끝나서 부담이 없음)
+    const h = SOURCES[mod.id].intervalHours;
+    const minGapMs = (h >= 24 ? 3 : h - 0.5) * 3600e3;
     if (last && Date.now() - last.getTime() < minGapMs) return { ...base, status: "skipped", count: 0 };
   }
 

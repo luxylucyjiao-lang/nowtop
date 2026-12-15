@@ -9,6 +9,16 @@ import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 // 순위 안내: 어디서 모으는지, 점수를 어떻게 매기는지 (숫자는 설정 파일에서 그대로 가져와 실제 계산과 항상 같다)
 const TEXT = ABOUT;
 
+// 데이터·글꼴 출처와 라이선스 (이름은 고유명사라 번역하지 않음)
+const LICENSES: { item: string; note: string; href?: string }[] = [
+  { item: "Google Trends", note: "Google Trends (trends.google.com)", href: "https://trends.google.com/trending" },
+  { item: "YouTube", note: "YouTube API Services · YouTube Terms of Service", href: "https://www.youtube.com/t/terms" },
+  { item: "Wikipedia", note: "Wikimedia pageviews API · CC0", href: "https://wikitech.wikimedia.org/wiki/Data_Platform/Data_Lake/Traffic/Pageviews" },
+  { item: "Baidu", note: "百度热搜 (top.baidu.com)", href: "https://top.baidu.com/" },
+  { item: "Pretendard", note: "SIL Open Font License 1.1", href: "https://github.com/orioncactus/pretendard" },
+  { item: "Noto Serif KR", note: "SIL Open Font License 1.1", href: "https://fonts.google.com/noto/specimen/Noto+Serif+KR" },
+];
+
 export function generateStaticParams() {
   return LOCALES.map((locale) => ({ locale }));
 }
@@ -96,6 +106,34 @@ export default async function AboutPage({ params }: PageProps<"/[locale]/about">
 
       <H2>{x.aiTitle}</H2>
       <p className="text-muted">{x.ai}</p>
+      <H2>{x.licenseTitle}</H2>
+      <table className="w-full text-[14px]">
+        <thead>
+          <tr className="border-b border-line text-left text-xs text-faint">
+            {x.licenseCols.map((c) => (
+              <th key={c} className="py-2 font-normal">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {[...LICENSES, { item: x.newsItem, note: x.newsRights }].map((r) => (
+            <tr key={r.item} className="border-b border-line align-top">
+              <td className="py-2 pr-4">{r.item}</td>
+              <td className="py-2 text-muted">
+                {"href" in r && r.href ? (
+                  <a href={r.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-fg">
+                    {r.note}
+                  </a>
+                ) : (
+                  r.note
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </article>
   );
 }

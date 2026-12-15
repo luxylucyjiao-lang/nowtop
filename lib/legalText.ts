@@ -243,3 +243,45 @@ export const LEGAL: Record<Locale, Legal> = {
     },
   },
 };
+
+// 유튜브 공식 API(YouTube API Services) 이용 조건에 따라 약관·방침에 넣는 문구 (마지막 항목 바로 앞에 붙는다)
+const YT_TERMS = "https://www.youtube.com/t/terms";
+const G_PRIVACY = "https://policies.google.com/privacy";
+export const YOUTUBE: Record<Locale, { privacy: [string, string]; terms: [string, string] }> = {
+  ko: {
+    privacy: ["유튜브 API", `인기 영상 목록은 YouTube API 서비스로 가져옵니다. 이 과정에서 이용자의 유튜브 계정이나 개인정보에는 접근하지 않습니다. 구글의 개인정보 처리 방식은 Google 개인정보처리방침(${G_PRIVACY})을 참고해 주세요.`],
+    terms: ["유튜브", `이 사이트는 YouTube API 서비스를 이용합니다. 이 사이트를 이용하면 YouTube 서비스 약관(${YT_TERMS})에도 동의하는 것으로 봅니다.`],
+  },
+  en: {
+    privacy: ["YouTube API", `Trending video lists are fetched through YouTube API Services. This never accesses your YouTube account or personal data. For how Google handles data, see the Google Privacy Policy (${G_PRIVACY}).`],
+    terms: ["YouTube", `This site uses YouTube API Services. By using this site, you also agree to be bound by the YouTube Terms of Service (${YT_TERMS}).`],
+  },
+  ja: {
+    privacy: ["YouTube API", `急上昇動画の一覧はYouTube APIサービスを通じて取得しています。その際、利用者のYouTubeアカウントや個人情報にはアクセスしません。Googleによるデータの取り扱いについてはGoogleプライバシーポリシー（${G_PRIVACY}）をご覧ください。`],
+    terms: ["YouTube", `本サイトはYouTube APIサービスを利用しています。本サイトを利用することで、YouTube利用規約（${YT_TERMS}）にも同意したものとみなされます。`],
+  },
+  zh: {
+    privacy: ["YouTube API", `热门视频榜单通过 YouTube API 服务获取，过程中不会访问你的 YouTube 账号或个人信息。关于 Google 如何处理数据，请参阅 Google 隐私权政策（${G_PRIVACY}）。`],
+    terms: ["YouTube", `本站使用 YouTube API 服务。使用本站即表示你同时同意受 YouTube 服务条款（${YT_TERMS}）的约束。`],
+  },
+  es: {
+    privacy: ["API de YouTube", `Las listas de videos en tendencia se obtienen mediante los servicios de la API de YouTube. Esto nunca accede a tu cuenta de YouTube ni a tus datos personales. Para saber cómo trata Google los datos, consulta la Política de Privacidad de Google (${G_PRIVACY}).`],
+    terms: ["YouTube", `Este sitio usa los servicios de la API de YouTube. Al usar este sitio, también aceptas quedar sujeto a las Condiciones de Servicio de YouTube (${YT_TERMS}).`],
+  },
+  pt: {
+    privacy: ["API do YouTube", `As listas de vídeos em alta são obtidas pelos serviços da API do YouTube. Isso nunca acessa sua conta do YouTube nem seus dados pessoais. Para saber como o Google trata os dados, consulte a Política de Privacidade do Google (${G_PRIVACY}).`],
+    terms: ["YouTube", `Este site usa os serviços da API do YouTube. Ao usar este site, você também concorda em cumprir os Termos de Serviço do YouTube (${YT_TERMS}).`],
+  },
+  id: {
+    privacy: ["API YouTube", `Daftar video yang sedang tren diambil melalui Layanan API YouTube. Proses ini tidak pernah mengakses akun YouTube atau data pribadi Anda. Untuk cara Google menangani data, lihat Kebijakan Privasi Google (${G_PRIVACY}).`],
+    terms: ["YouTube", `Situs ini menggunakan Layanan API YouTube. Dengan menggunakan situs ini, Anda juga setuju untuk terikat pada Persyaratan Layanan YouTube (${YT_TERMS}).`],
+  },
+  de: {
+    privacy: ["YouTube-API", `Die Listen mit Trendvideos werden über die YouTube-API-Dienste abgerufen. Dabei wird nie auf dein YouTube-Konto oder deine persönlichen Daten zugegriffen. Wie Google mit Daten umgeht, steht in der Google-Datenschutzerklärung (${G_PRIVACY}).`],
+    terms: ["YouTube", `Diese Website nutzt die YouTube-API-Dienste. Mit der Nutzung dieser Website stimmst du auch den Nutzungsbedingungen von YouTube (${YT_TERMS}) zu.`],
+  },
+  fr: {
+    privacy: ["API YouTube", `Les listes de vidéos en tendance sont obtenues via les services d'API YouTube. Cela n'accède jamais à votre compte YouTube ni à vos données personnelles. Pour savoir comment Google traite les données, consultez les Règles de confidentialité de Google (${G_PRIVACY}).`],
+    terms: ["YouTube", `Ce site utilise les services d'API YouTube. En utilisant ce site, vous acceptez également d'être lié par les Conditions d'utilisation de YouTube (${YT_TERMS}).`],
+  },
+};

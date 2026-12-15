@@ -15,6 +15,10 @@ type AboutText = {
   regionsTitle: (n: number) => string;
   aiTitle: string;
   ai: string;
+  licenseTitle: string;
+  licenseCols: [string, string];
+  newsItem: string;
+  newsRights: string;
 };
 
 export const ABOUT: Record<Locale, AboutText> = {
@@ -44,6 +48,10 @@ export const ABOUT: Record<Locale, AboutText> = {
     regionsTitle: (n) => `대상 지역 ${n}곳`,
     aiTitle: "AI 설명에 대해",
     ai: "이슈 이름, 설명, 짧은 문구는 AI가 검색어와 관련 뉴스 제목을 근거로 작성합니다. 한국어·영어 외의 언어는 AI가 영어 설명을 번역한 것입니다. 틀린 내용이 있을 수 있으니 중요한 내용은 원문 뉴스로 확인해 주세요.",
+    licenseTitle: "출처와 라이선스",
+    licenseCols: ["대상","출처 · 라이선스"],
+    newsItem: "뉴스 제목",
+    newsRights: "각 언론사 (제목과 원문 링크만 표시)",
   },
   en: {
     intro:
@@ -71,6 +79,10 @@ export const ABOUT: Record<Locale, AboutText> = {
     regionsTitle: (n) => `${n} regions`,
     aiTitle: "About AI text",
     ai: "Topic names, summaries and short phrases are written by AI from the search terms and related news headlines. Languages other than English and Korean are AI translations of the English text. They may contain mistakes, so check the original news for anything important.",
+    licenseTitle: "Sources and licenses",
+    licenseCols: ["Item","Source · license"],
+    newsItem: "News headlines",
+    newsRights: "Each publisher (headline and link only)",
   },
   ja: {
     intro:
@@ -98,6 +110,10 @@ export const ABOUT: Record<Locale, AboutText> = {
     regionsTitle: (n) => `対象地域 ${n}か所`,
     aiTitle: "AIによる説明について",
     ai: "トピック名、説明、短いフレーズは、検索語と関連ニュースの見出しをもとにAIが作成し、英語の説明をAIが日本語に翻訳しています。誤りを含む場合があるため、重要な内容は元のニュースでご確認ください。",
+    licenseTitle: "出典とライセンス",
+    licenseCols: ["対象","出典・ライセンス"],
+    newsItem: "ニュースの見出し",
+    newsRights: "各報道機関（見出しと元記事へのリンクのみ表示）",
   },
   zh: {
     intro:
@@ -125,6 +141,10 @@ export const ABOUT: Record<Locale, AboutText> = {
     regionsTitle: (n) => `覆盖 ${n} 个地区`,
     aiTitle: "关于 AI 说明",
     ai: "话题名称、说明和短语由 AI 根据搜索词和相关新闻标题撰写，中文内容由 AI 从英文说明翻译而来。内容可能有误，重要信息请以原始新闻为准。",
+    licenseTitle: "来源与许可",
+    licenseCols: ["项目","来源 · 许可"],
+    newsItem: "新闻标题",
+    newsRights: "各媒体（仅显示标题和原文链接）",
   },
   es: {
     intro:
@@ -152,6 +172,10 @@ export const ABOUT: Record<Locale, AboutText> = {
     regionsTitle: (n) => `${n} regiones`,
     aiTitle: "Sobre los textos de IA",
     ai: "Los nombres de los temas, los resúmenes y las frases cortas los escribe una IA a partir de los términos de búsqueda y los titulares relacionados; el texto en español es una traducción automática del inglés. Pueden contener errores, así que comprueba en la noticia original cualquier dato importante.",
+    licenseTitle: "Fuentes y licencias",
+    licenseCols: ["Elemento","Fuente · licencia"],
+    newsItem: "Titulares de noticias",
+    newsRights: "Cada medio (solo titular y enlace)",
   },
   pt: {
     intro:
@@ -179,6 +203,10 @@ export const ABOUT: Record<Locale, AboutText> = {
     regionsTitle: (n) => `${n} regiões`,
     aiTitle: "Sobre os textos de IA",
     ai: "Os nomes dos temas, os resumos e as frases curtas são escritos por IA com base nos termos de pesquisa e nas manchetes relacionadas; o texto em português é uma tradução automática do inglês. Eles podem conter erros, então confira na notícia original qualquer informação importante.",
+    licenseTitle: "Fontes e licenças",
+    licenseCols: ["Item","Fonte · licença"],
+    newsItem: "Manchetes",
+    newsRights: "Cada veículo (apenas manchete e link)",
   },
   id: {
     intro:
@@ -206,6 +234,10 @@ export const ABOUT: Record<Locale, AboutText> = {
     regionsTitle: (n) => `${n} wilayah`,
     aiTitle: "Tentang teks AI",
     ai: "Nama topik, ringkasan, dan frasa singkat ditulis oleh AI berdasarkan kata kunci dan judul berita terkait; teks bahasa Indonesia adalah terjemahan AI dari bahasa Inggris. Teks ini mungkin mengandung kesalahan, jadi periksa berita aslinya untuk hal yang penting.",
+    licenseTitle: "Sumber dan lisensi",
+    licenseCols: ["Item","Sumber · lisensi"],
+    newsItem: "Judul berita",
+    newsRights: "Masing-masing media (hanya judul dan tautan)",
   },
   de: {
     intro:
@@ -233,6 +265,10 @@ export const ABOUT: Record<Locale, AboutText> = {
     regionsTitle: (n) => `${n} Regionen`,
     aiTitle: "Zu den KI-Texten",
     ai: "Themennamen, Zusammenfassungen und kurze Sätze schreibt eine KI auf Grundlage der Suchbegriffe und passender Schlagzeilen; der deutsche Text ist eine KI-Übersetzung aus dem Englischen. Er kann Fehler enthalten. Prüfe Wichtiges daher in der Originalmeldung.",
+    licenseTitle: "Quellen und Lizenzen",
+    licenseCols: ["Inhalt","Quelle · Lizenz"],
+    newsItem: "Schlagzeilen",
+    newsRights: "Jeweiliges Medium (nur Schlagzeile und Link)",
   },
   fr: {
     intro:
@@ -260,5 +296,9 @@ export const ABOUT: Record<Locale, AboutText> = {
     regionsTitle: (n) => `${n} régions`,
     aiTitle: "À propos des textes rédigés par IA",
     ai: "Les noms de sujets, les résumés et les phrases courtes sont rédigés par une IA à partir des termes recherchés et des titres d'actualité liés ; le texte en français est une traduction automatique de l'anglais. Ils peuvent contenir des erreurs : vérifiez dans l'article d'origine toute information importante.",
+    licenseTitle: "Sources et licences",
+    licenseCols: ["Élément","Source · licence"],
+    newsItem: "Titres d'actualité",
+    newsRights: "Chaque média (titre et lien uniquement)",
   },
 };

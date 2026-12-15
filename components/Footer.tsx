@@ -58,7 +58,7 @@ export function Footer({ locale }: { locale: Locale }) {
       </p>
       <p className="mt-3">{t.footer}</p>
       <p className="mt-3">
-        © 2026 {SITE_NAME}
+        © 2026 {SITE_NAME} · {t.trademark}
       </p>
     </footer>
   );

@@ -41,6 +41,9 @@ const en = {
   newEntry: "new",
   countrySourceHeading: (name: string, source: string) => `${source} trends in ${name}`,
   categoryHeading: (name: string) => `Trending in ${name}`,
+  countryCategoryHeading: (name: string, cat: string, source?: string) =>
+    `${cat} trends in ${name}${source ? ` on ${source}` : ""}`,
+  noCategoryItems: "Nothing in this category on the list right now.",
   categorySub: "Worldwide, across all countries and platforms",
   allCategories: "All",
   categoryNav: "Categories",
@@ -87,6 +90,8 @@ const ko: typeof en = {
   newEntry: "새로 진입",
   countrySourceHeading: (name, source) => `${name} ${source} 인기`,
   categoryHeading: (name) => `${name} 인기 검색어`,
+  countryCategoryHeading: (name, cat, source) => `${name}${source ? ` ${source}` : ""} ${cat} 인기`,
+  noCategoryItems: "지금 목록에는 이 카테고리 이슈가 없습니다.",
   categorySub: "전 세계 모든 나라·플랫폼 기준",
   allCategories: "전체",
   categoryNav: "카테고리",

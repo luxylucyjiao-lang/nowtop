@@ -230,8 +230,14 @@ export async function getTopSlugs(limit: number): Promise<string[]> {
 }
 
 // 나라별 순위: 그 나라의 최근 목록들을 이슈 단위로 합산
-// source를 주면 그 플랫폼 목록만 사용한다
-export async function getCountryRanking(code: string, locale: Locale, limit: number, source?: SourceId) {
+// source를 주면 그 플랫폼 목록만, category를 주면 그 카테고리 이슈만 사용한다
+export async function getCountryRanking(
+  code: string,
+  locale: Locale,
+  limit: number,
+  source?: SourceId,
+  category?: string,
+) {
   "use cache";
   cacheRankings();
   const client = db();
@@ -266,17 +272,23 @@ export async function getCountryRanking(code: string, locale: Locale, limit: num
     g.sources.add(src);
     groups.set(key, g);
   }
-  const top = [...groups.values()].sort((a, b) => b.score - a.score).slice(0, limit);
-
-  const topicIds = top.map((g) => g.topicId).filter((x): x is number => !!x);
+  // 카테고리로 거를 때는 자르기 전에 모든 이슈의 카테고리를 알아야 한다
+  const sorted = [...groups.values()].sort((a, b) => b.score - a.score);
+  const pool = category ? sorted : sorted.slice(0, limit);
+  const topicIds = pool.map((g) => g.topicId).filter((x): x is number => !!x);
   const topics = new Map<number, TopicRow>();
-  if (topicIds.length) {
+  for (let i = 0; i < topicIds.length; i += 200) {
     const { data: tp } = await client
       .from("topics")
       .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
-      .in("id", topicIds);
+      .in("id", topicIds.slice(i, i + 200));
     for (const t of (tp ?? []) as TopicRow[]) topics.set(t.id, t);
   }
+  const top = (
+    category
+      ? pool.filter((g) => ((g.topicId && topics.get(g.topicId)?.category) || g.keyword.category) === category)
+      : pool
+  ).slice(0, limit);
 
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;

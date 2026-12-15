@@ -76,6 +76,34 @@ function topAppearances(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeo
 }
 const plainTop = (a?: TopAppearance & { s: number }) => (a ? { scope: a.scope, source: a.source, rank: a.rank } : undefined);
 
+// 이슈별 대표 원래 검색어: 실제 검색어 중 가장 많은 나라에서 쓰인 것 (같으면 점수가 높은 것).
+// 유튜브 영상 제목은 검색어가 아니라서 목록에는 쓰지 않는다 (나라 페이지·상세 페이지에는 그대로 보임)
+// 한 나라의 문장형 검색어(예: 바이두 "G20领导人晚宴…")가 여러 나라 이슈의 대표처럼 보이지 않게 한다
+function commonTerms(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeof latestShownItems>>) {
+  const stats = new Map<string, Map<string, { scopes: Set<string>; s: number; search: boolean }>>();
+  for (const r of rows) {
+    const snap = snaps.get(r.snapshot_id);
+    const text = r.keywords?.text;
+    if (!snap || !text) continue;
+    const key = r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`;
+    const byText = stats.get(key) ?? new Map<string, { scopes: Set<string>; s: number; search: boolean }>();
+    const st = byText.get(text) ?? { scopes: new Set<string>(), s: 0, search: false };
+    st.scopes.add(snap.scope);
+    if (snap.source_id !== "youtube") st.search = true;
+    st.s = Math.max(st.s, itemScore(snap.source_id, r.rank));
+    byText.set(text, st);
+    stats.set(key, byText);
+  }
+  const pick = new Map<string, string>();
+  for (const [key, byText] of stats) {
+    const best = [...byText.entries()]
+      .filter(([, st]) => st.search)
+      .sort((a, b) => b[1].scopes.size - a[1].scopes.size || b[1].s - a[1].s)[0];
+    pick.set(key, best?.[0] ?? "");
+  }
+  return pick;
+}
+
 const HISTORY_HOURS = 72;
 
 // 최근 종합 순위 기록: 계산 시각(최신순)과 시각별 {이슈 키 → 순위}
@@ -173,19 +201,22 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
   if (error) throw new Error(`순위 조회 실패: ${error.message}`);
   const history = await rankHistory(client);
   const snaps = await latestSnapshots(client);
-  const tops = topAppearances(snaps, await latestShownItems(client, snaps));
+  const shown = await latestShownItems(client, snaps);
+  const tops = topAppearances(snaps, shown);
+  const terms = commonTerms(snaps, shown);
 
   const items: RankItem[] = (data ?? []).map((r) => {
     const t = r.topics as unknown as TopicRow | null;
     const k = r.keywords as unknown as KeywordRow | null;
     const loc = localize(t, locale);
     const title = loc.title || k?.text || "";
+    const key = r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`;
     return {
-      top: plainTop(tops.get(r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`)),
+      top: plainTop(tops.get(key)),
       rank: r.rank,
       slug: t?.slug ?? k?.slug ?? "",
       title,
-      original: originalTerm(k?.text, title),
+      original: originalTerm(terms.has(key) ? terms.get(key) : k?.text, title),
       summary: loc.summary,
       tagline: loc.tagline,
       category: t?.category ?? k?.category ?? null,
@@ -250,6 +281,7 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
     .sort((a, b) => b.score - a.score || b.scopes.size - a.scopes.size)
     .slice(0, limit);
   const tops = topAppearances(snaps, rows);
+  const terms = commonTerms(snaps, rows);
   // 이슈로 묶인 것도 대표 검색어(원래 검색어 표시용)를 읽어 둔다
   const missing = top.map((g) => g.keywordId).filter((id) => !keywords.has(id));
   if (missing.length) {
@@ -267,7 +299,7 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
       rank: i + 1,
       slug: t?.slug ?? k?.slug ?? "",
       title,
-      original: originalTerm(k?.text, title),
+      original: originalTerm(terms.get(g.topicId ? `t${g.topicId}` : `k${g.keywordId}`) ?? k?.text, title),
       summary: loc.summary,
       tagline: loc.tagline,
       category,

@@ -12,7 +12,7 @@ export type LatestItem = {
   keyword_id: number;
   raw_title: string;
   extra: Record<string, unknown>;
-  keywords: { is_sensitive: boolean; topic_id: number | null; ai_status: string; ai_attempts: number } | null;
+  keywords: { text: string; is_sensitive: boolean; topic_id: number | null; ai_status: string; ai_attempts: number } | null;
 };
 
 const PAGE = 1000;
@@ -53,7 +53,7 @@ export async function latestShownItems(db: SupabaseClient, snaps: Map<number, Sn
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db
       .from("snapshot_items")
-      .select("snapshot_id, rank, keyword_id, raw_title, extra, keywords(is_sensitive, topic_id, ai_status, ai_attempts)")
+      .select("snapshot_id, rank, keyword_id, raw_title, extra, keywords(text, is_sensitive, topic_id, ai_status, ai_attempts)")
       .in("snapshot_id", [...snaps.keys()])
       .lte("rank", maxShow)
       .order("snapshot_id")

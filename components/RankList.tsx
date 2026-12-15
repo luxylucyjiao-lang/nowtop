@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CATEGORIES } from "@/config/categories";
+import { getRegion } from "@/config/countries";
 import { SOURCES } from "@/config/sources";
 import type { RankItem } from "@/lib/data";
 import { DICT, type Locale } from "@/lib/i18n";
@@ -50,16 +51,32 @@ function Row({
 }) {
   const t = DICT[locale];
   const hours = hoursOnList(item, asOf);
+  const topRegion = item.top ? getRegion(item.top.scope) : undefined;
   const meta = [
     mode === "world" ? t.countriesN(item.countryCount) : item.sources?.map((s) => SOURCES[s].name[locale]).join(", "),
+    // 여러 나라 순위에서는 가장 크게 뜬 곳 하나를 보여준다 (예: 미국 구글 트렌드 1위)
+    mode === "world" && item.top && topRegion
+      ? t.topSource(topRegion.name[locale], SOURCES[item.top.source].name[locale], item.top.rank)
+      : null,
     categoryName(item.category, locale),
     item.bestRank && item.bestRank < item.rank ? t.bestRank(item.bestRank) : null,
     hours !== null && hours >= 1 && item.change !== "new" ? t.onListFor(hours) : null,
   ].filter(Boolean);
   return (
     <li className="border-b border-line last:border-0">
-      <Link href={`/${locale}/keyword/${encodeURIComponent(item.slug)}`} prefetch={true} className="group block px-5 py-5">
-        <div className="mb-1 flex items-baseline gap-2 text-[13px] tabular-nums text-faint">
+      <Link
+        href={`/${locale}/keyword/${encodeURIComponent(item.slug)}`}
+        prefetch={true}
+        className="group relative block py-3.5 pr-11 pl-5 hover:bg-fg/[0.025]"
+      >
+        {/* 누르면 상세 페이지로 간다는 표시 */}
+        <span
+          aria-hidden
+          className="absolute top-1/2 right-5 -translate-y-1/2 text-[20px] leading-none text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-fg"
+        >
+          ›
+        </span>
+        <div className="mb-0.5 flex items-baseline gap-2 text-[13px] tabular-nums text-faint">
           <span>{item.rank}</span>
           <RankChange item={item} locale={locale} />
         </div>
@@ -71,8 +88,10 @@ function Row({
           )}
         </h3>
         {item.original && <div className="mt-0.5 text-[13px] text-faint">{item.original}</div>}
-        {withSummary && item.summary && <p className="mt-1.5 text-[15px] leading-relaxed text-muted">{item.summary}</p>}
-        <div className="mt-2 text-xs text-faint">{meta.join(" · ")}</div>
+        {withSummary && item.summary && (
+          <p className="mt-1 line-clamp-2 text-[15px] leading-relaxed text-muted">{item.summary}</p>
+        )}
+        <div className="mt-1.5 text-xs text-faint">{meta.join(" · ")}</div>
       </Link>
     </li>
   );

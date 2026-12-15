@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LIMITS, LOCALES } from "@/config/limits";
 import { CategoryChips } from "@/components/Chips";
@@ -34,14 +35,20 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
   return (
     <>
       <RegionTabs locale={locale} active="world" />
-      <section className="px-5 pt-7 pb-2">
+      <section className="px-5 pt-5 pb-1">
         <h1 className="font-serif text-[28px] leading-[1.3] font-bold">
           {t.heading[0]}
           <br />
           {t.heading[1]}
         </h1>
         {data.computedAt && (
-          <p className="mt-2 text-xs text-faint">{t.basis(formatTime(data.computedAt, locale), data.countries, data.sources)}</p>
+          <p className="mt-2 text-xs text-faint">
+            {t.basis(formatTime(data.computedAt, locale), data.countries, data.sources)}
+            {" · "}
+            <Link href={`/${locale}/about`} className="underline underline-offset-2 hover:text-fg">
+              {t.rankingGuide}
+            </Link>
+          </p>
         )}
       </section>
       <CategoryChips locale={locale} active="all" />

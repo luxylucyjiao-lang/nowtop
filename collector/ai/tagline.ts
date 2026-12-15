@@ -1,5 +1,6 @@
 // "왜 떴는지" 짧은 문구: 이슈 이름 옆에 붙는 한 구절 (예: "티저 예고편 공개", "8주년 이벤트")
-// 이미 만든 설명(summary)만 근거로 쓴다. 설명에 이유가 없으면 빈 문자열로 저장해 다시 묻지 않는다.
+// 설명(summary)과 검색어·뉴스 제목만 근거로 쓴다. 이유를 모르면 "무엇/누구인지"를 짧게 쓴다.
+// 그래도 쓸 말이 없으면 빈 문자열로 저장해 다시 묻지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LOCALES } from "../../config/limits";
 import { latestShownItems, latestSnapshots } from "../ranking";
@@ -11,12 +12,43 @@ const MAX_PER_RUN = 200;
 const TIME_BUDGET_MS = 2 * 60_000;
 const MAX_LEN = { ko: 18, en: 32 } as const;
 
-const SYSTEM = `You write a very short "why it is trending" phrase for topics on a trending-topics website.
-Input: topics with "id", "name" and "summary" per language.
-For each topic return {"id", ${LOCALES.map((l) => `"${l}"`).join(", ")}} where each value is a short noun phrase in that language saying WHY it trends now.
-Korean: at most ${MAX_LEN.ko} characters, news-headline style without a sentence ending (e.g. "티저 예고편 공개", "8주년 이벤트 시작", "규모 5.8 지진 발생"). English: at most ${MAX_LEN.en} characters (e.g. "Teaser trailer released").
-Do not repeat the topic name. Use ONLY facts in the summary. If the summary does not say why it is trending (it only describes what the subject is), return "" for that language.
+const SYSTEM = `You write a very short phrase shown next to a topic name on a trending-topics website.
+Input: topics with "id", "name" and "summary" per language, plus "evidence": the original search terms, video titles and news headlines (any language).
+For each topic return {"id", ${LOCALES.map((l) => `"${l}"`).join(", ")}} where each value is a short noun phrase in that language.
+1) Prefer WHY it trends now, if the summary or evidence states it (e.g. "티저 예고편 공개", "8주년 이벤트 시작", "규모 5.8 지진 발생" / "Teaser trailer released").
+2) Otherwise say briefly WHO or WHAT it is, so a reader knows the subject (e.g. "'6백만 달러의 사나이' 주연 배우", "미국 프로농구 경기" / "Six Million Dollar Man star"). Never guess a reason (death, scandal, award) that the input does not state.
+Korean: at most ${MAX_LEN.ko} characters, headline style without a sentence ending. English: at most ${MAX_LEN.en} characters.
+Do not repeat the topic name. Use ONLY facts in the input. Return "" only if the input says nothing useful.
 Return JSON {"items":[...]} with one object per input id.`;
+
+// 근거: 이 이슈에 묶인 검색어(유튜브는 영상 제목)와 뉴스 제목 몇 개
+async function evidenceFor(db: SupabaseClient, topicIds: number[]) {
+  const out = new Map<number, string[]>();
+  const { data: ks } = await db.from("keywords").select("id, text, topic_id").in("topic_id", topicIds);
+  const byKw = new Map<number, number>();
+  for (const k of ks ?? []) {
+    byKw.set(k.id, k.topic_id);
+    const list = out.get(k.topic_id) ?? [];
+    if (list.length < 3) list.push(k.text);
+    out.set(k.topic_id, list);
+  }
+  const kwIds = [...byKw.keys()];
+  for (let i = 0; i < kwIds.length; i += 200) {
+    const { data: news } = await db
+      .from("news_links")
+      .select("keyword_id, title")
+      .in("keyword_id", kwIds.slice(i, i + 200))
+      .order("published_at", { ascending: false })
+      .limit(400);
+    for (const n of news ?? []) {
+      const t = byKw.get(n.keyword_id)!;
+      const list = out.get(t) ?? [];
+      if (list.length < 6 && !list.includes(n.title)) list.push(n.title);
+      out.set(t, list);
+    }
+  }
+  return out;
+}
 
 type Row = { topic_id: number; locale: string; title: string; summary: string | null; tagline: string | null };
 
@@ -58,9 +90,11 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
   for (let i = 0; i < targets.length; i += BATCH) {
     if (Date.now() > until - 20_000) break;
     const batch = targets.slice(i, i + BATCH);
+    const evidence = await evidenceFor(db, batch);
     const input = batch.map((id) => ({
       id,
       ...Object.fromEntries(pending.get(id)!.map((r) => [r.locale, { name: r.title, summary: r.summary ?? "" }])),
+      evidence: (evidence.get(id) ?? []).map((s) => s.slice(0, 140)),
     }));
     let parsed: { items?: Record<string, unknown>[] } = {};
     try {

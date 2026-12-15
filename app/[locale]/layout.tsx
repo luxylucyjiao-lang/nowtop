@@ -5,6 +5,7 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 // 이슈 이름·제목용 명조체 (Noto Serif KR, SIL 오픈 폰트 라이선스)
 import "@fontsource/noto-serif-kr/700.css";
 import "@fontsource/noto-serif-kr/900.css";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LOCALES } from "@/config/limits";
 import { Header } from "@/components/Header";
@@ -34,7 +35,12 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[lo
         <div className="mx-auto max-w-[680px]">
           <Header locale={locale} />
           <main>{children}</main>
-          <footer className="px-5 py-10 text-xs leading-relaxed text-faint">{DICT[locale].footer}</footer>
+          <footer className="px-5 py-10 text-xs leading-relaxed text-faint">
+            {DICT[locale].footer}{" "}
+            <Link href={`/${locale}/about`} className="underline underline-offset-2 hover:text-fg">
+              {DICT[locale].rankingGuide}
+            </Link>
+          </footer>
         </div>
       </body>
     </html>

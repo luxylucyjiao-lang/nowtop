@@ -37,7 +37,27 @@ export type RankItem = {
   change?: number | "new"; // 직전 계산 대비 오른 칸 수 (+ 상승, − 하락), 직전에 없었으면 "new"
   bestRank?: number; // 이번에 순위에 머문 동안의 최고 순위
   since?: string; // 이번에 순위에 들어온 시각 (계속 머문 시작점)
+  top?: TopAppearance; // 가장 점수를 많이 준 목록 (예: 미국 구글 트렌드 1위)
 };
+
+export type TopAppearance = { scope: string; source: SourceId; rank: number };
+
+// 이슈별 대표 출처: 가장 높은 점수를 준 나라·플랫폼 목록과 그 순위
+function topAppearances(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeof latestShownItems>>) {
+  const best = new Map<string, TopAppearance & { s: number }>();
+  for (const r of rows) {
+    const snap = snaps.get(r.snapshot_id);
+    if (!snap) continue;
+    const s = itemScore(snap.source_id, r.rank);
+    if (s <= 0) continue;
+    const key = r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`;
+    const cur = best.get(key);
+    if (!cur || s > cur.s || (s === cur.s && r.rank < cur.rank))
+      best.set(key, { scope: snap.scope, source: snap.source_id, rank: r.rank, s });
+  }
+  return best;
+}
+const plainTop = (a?: TopAppearance & { s: number }) => (a ? { scope: a.scope, source: a.source, rank: a.rank } : undefined);
 
 const HISTORY_HOURS = 72;
 
@@ -69,9 +89,13 @@ async function rankHistory(client: ReturnType<typeof db>) {
 const MAX_GAP_MS = 4 * 3600e3;
 const gap = (a: string, b: string) => new Date(a).getTime() - new Date(b).getTime();
 
+// 등락은 "직전 수집" 기준: 몇 분 사이에 다시 계산한 기록은 건너뛰고 이만큼 이전 기록과 비교
+const PREV_MIN_GAP_MS = 45 * 60e3;
+
 function withHistory(key: string, rank: number, h: Awaited<ReturnType<typeof rankHistory>>) {
-  if (h.times.length < 2 || gap(h.times[0], h.times[1]) > MAX_GAP_MS) return {};
-  const prev = h.byTime.get(h.times[1])!.get(key);
+  const prevAt = h.times.find((t) => gap(h.times[0], t) >= PREV_MIN_GAP_MS);
+  if (!prevAt || gap(h.times[0], prevAt) > MAX_GAP_MS) return {};
+  const prev = h.byTime.get(prevAt)!.get(key);
   let i = 0;
   let best = rank;
   while (i + 1 < h.times.length && gap(h.times[i], h.times[i + 1]) <= MAX_GAP_MS) {
@@ -117,12 +141,15 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
     .limit(limit);
   if (error) throw new Error(`순위 조회 실패: ${error.message}`);
   const history = await rankHistory(client);
+  const snaps = await latestSnapshots(client);
+  const tops = topAppearances(snaps, await latestShownItems(client, snaps));
 
   const items: RankItem[] = (data ?? []).map((r) => {
     const t = r.topics as unknown as TopicRow | null;
     const k = r.keywords as unknown as KeywordRow | null;
     const loc = localize(t, locale);
     return {
+      top: plainTop(tops.get(r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`)),
       rank: r.rank,
       slug: t?.slug ?? k?.slug ?? "",
       title: loc.title || k?.text || "",
@@ -134,7 +161,7 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
       ...withHistory(r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`, r.rank, history),
     };
   });
-  const cov = coverage(await latestSnapshots(client));
+  const cov = coverage(snaps);
   return { computedAt, items, ...cov };
 }
 
@@ -188,12 +215,14 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
     .filter((g) => (g.topicId ? topics.get(g.topicId)?.category : keywords.get(g.keywordId)?.category) === category)
     .sort((a, b) => b.score - a.score || b.scopes.size - a.scopes.size)
     .slice(0, limit);
+  const tops = topAppearances(snaps, rows);
 
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
     const k = keywords.get(g.keywordId);
     const loc = localize(t, locale);
     return {
+      top: plainTop(tops.get(g.topicId ? `t${g.topicId}` : `k${g.keywordId}`)),
       rank: i + 1,
       slug: t?.slug ?? k?.slug ?? "",
       title: loc.title || k?.text || "",

@@ -9,6 +9,7 @@ import { categoryName } from "@/components/RankList";
 import { BackLink } from "@/components/BackNav";
 import { DetailNav } from "@/components/DetailNav";
 import { RegionTabs } from "@/components/RegionTabs";
+import { ShareBar } from "@/components/ShareBar";
 import { QUICK_COUNTRIES } from "@/components/RegionNav";
 import { getTopCountries, getTopSlugs, getTopicDetail } from "@/lib/data";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
@@ -110,6 +111,7 @@ async function Detail({ params }: { params: Props["params"] }) {
           {t.originalTerm}: {d.terms.join(", ")}
         </p>
       )}
+      <ShareBar locale={locale} title={d.title} labels={{ share: t.share, copyLink: t.copyLink, copied: t.copied }} />
     </article>
   );
 }

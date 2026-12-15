@@ -5,7 +5,7 @@ import { LIMITS, LOCALES } from "@/config/limits";
 import { CategoryChips } from "@/components/Chips";
 import { Highlights } from "@/components/Highlights";
 import { RankList } from "@/components/RankList";
-import { RegionTabs } from "@/components/RegionTabs";
+import { RegionNav } from "@/components/RegionNav";
 import { getGlobalRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
 import { DICT, formatTime, hasLocale } from "@/lib/i18n";
@@ -35,7 +35,7 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
 
   return (
     <>
-      <RegionTabs locale={locale} active="world" />
+      <RegionNav locale={locale} active="world" />
       <section className="px-5 pt-5 pb-1">
         <ListMark label={t.backToWorld} />
         <h1 className="font-serif text-[28px] leading-[1.3] font-bold">

@@ -3,18 +3,14 @@ import { getRegion, sourcesFor } from "@/config/countries";
 import { LIMITS } from "@/config/limits";
 import { SOURCES, type SourceId } from "@/config/sources";
 import { RankList } from "@/components/RankList";
-import { RegionTabs } from "@/components/RegionTabs";
+import { RegionNav } from "@/components/RegionNav";
 import { getCountryRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
 import { DICT, formatTime, type Locale } from "@/lib/i18n";
+import { countryPath } from "@/lib/paths";
 
-// 나라 페이지 주소: /ko/country/kr (종합), /ko/country/kr/youtube (플랫폼),
-// /ko/country/kr/all/sports (종합+카테고리), /ko/country/kr/youtube/sports (플랫폼+카테고리)
-export function countryPath(locale: string, code: string, source?: string, category?: string) {
-  const base = `/${locale}/country/${code.toLowerCase()}`;
-  if (category) return `${base}/${source ?? "all"}/${category}`;
-  return source ? `${base}/${source}` : base;
-}
+export { countryPath };
+
 
 export function countryHeading(locale: Locale, code: string, source?: SourceId, category?: string) {
   const t = DICT[locale];
@@ -50,7 +46,7 @@ export async function CountryView({
   const twoRows = platforms.length > 1;
   return (
     <>
-      <RegionTabs locale={locale} active={c.code} />
+      <RegionNav locale={locale} active={c.code} />
       <section className="px-5 pt-7 pb-2">
         <ListMark label={countryHeading(locale, c.code, source, category)} />
         <h1 className="font-serif text-[28px] leading-[1.3] font-bold">{countryHeading(locale, c.code, source, category)}</h1>

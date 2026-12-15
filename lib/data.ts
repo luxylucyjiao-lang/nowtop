@@ -311,6 +311,40 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
   return { collectedAt, items };
 }
 
+// 지금 세계 화제에 가장 많이 참여하는 나라: 세계 순위 상위 이슈 중 그 나라에서도 뜬 이슈 수가 많은 순
+// (상단 지역 메뉴의 바로가기 나라. 수집할 때마다 바뀔 수 있다)
+const TOP_COUNTRY_POOL = 50;
+export async function getTopCountries(limit: number): Promise<string[]> {
+  "use cache";
+  cacheRankings();
+  const client = db();
+  const { data: last } = await client.from("global_rankings").select("computed_at").order("computed_at", { ascending: false }).limit(1);
+  if (!last?.[0]) return [];
+  const { data: top } = await client
+    .from("global_rankings")
+    .select("topic_id, keyword_id")
+    .eq("computed_at", last[0].computed_at)
+    .order("rank")
+    .limit(TOP_COUNTRY_POOL);
+  const keys = new Set((top ?? []).map((r) => (r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`)));
+  const snaps = await latestSnapshots(client);
+  const rows = await latestShownItems(client, snaps);
+  const scopesByKey = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const key = r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`;
+    const snap = snaps.get(r.snapshot_id);
+    if (!snap || !keys.has(key)) continue;
+    (scopesByKey.get(key) ?? scopesByKey.set(key, new Set()).get(key)!).add(snap.scope);
+  }
+  const count = new Map<string, number>();
+  for (const set of scopesByKey.values()) for (const s of set) count.set(s, (count.get(s) ?? 0) + 1);
+  // 같으면 큰 시장 먼저
+  return [...count.entries()]
+    .sort((a, b) => b[1] - a[1] || marketRank(a[0]) - marketRank(b[0]))
+    .slice(0, limit)
+    .map(([code]) => code);
+}
+
 // 최신 종합 순위 상위 이슈의 주소 (페이지 미리 만들기용)
 export async function getTopSlugs(limit: number): Promise<string[]> {
   "use cache";

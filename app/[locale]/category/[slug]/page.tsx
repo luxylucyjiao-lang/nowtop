@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CATEGORY_PAGES, CategoryChips } from "@/components/Chips";
 import { RankList } from "@/components/RankList";
-import { RegionTabs } from "@/components/RegionTabs";
+import { RegionNav } from "@/components/RegionNav";
 import { LIMITS, LOCALES } from "@/config/limits";
 import { getCategoryRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
@@ -61,7 +61,7 @@ export default async function CategoryPage({ params }: Props) {
   const locale: Locale = hasLocale(l) ? l : "en";
   return (
     <>
-      <RegionTabs locale={locale} active="world" />
+      <RegionNav locale={locale} active="world" />
       <Suspense fallback={<CategoryChips locale={locale} active="" />}>
         <Content params={params} locale={locale} />
       </Suspense>

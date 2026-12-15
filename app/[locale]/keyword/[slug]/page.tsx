@@ -6,11 +6,14 @@ import { getRegion } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
 import { SOURCES } from "@/config/sources";
 import { categoryName } from "@/components/RankList";
-import { getTopSlugs, getTopicDetail } from "@/lib/data";
+import { BackLink } from "@/components/BackNav";
+import { DetailNav } from "@/components/DetailNav";
+import { RegionTabs } from "@/components/RegionTabs";
+import { QUICK_COUNTRIES } from "@/components/RegionNav";
+import { getTopCountries, getTopSlugs, getTopicDetail } from "@/lib/data";
+import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 
 const PRERENDER_TOP = 100;
-import { DICT, hasLocale, type Locale } from "@/lib/i18n";
-import { BackLink } from "@/components/BackNav";
 
 type Props = PageProps<"/[locale]/keyword/[slug]">;
 
@@ -111,12 +114,20 @@ async function Detail({ params }: { params: Props["params"] }) {
   );
 }
 
+// 위쪽 메뉴: 바로가기 나라는 서버가 최신 순위로 고르고, 어느 목록에서 왔는지는 브라우저가 채운다
+async function TopNav({ locale }: { locale: Locale }) {
+  return <DetailNav locale={locale} quick={await getTopCountries(QUICK_COUNTRIES)} />;
+}
+
 export default async function KeywordPage({ params }: Props) {
   // 언어는 미리 알려진 값(root param)이라 바로 읽고, 키워드는 아래 Suspense 안에서 읽는다
   const l = await rootLocale();
   const locale: Locale = hasLocale(l) ? l : "en";
   return (
     <>
+      <Suspense fallback={<RegionTabs locale={locale} active="world" />}>
+        <TopNav locale={locale} />
+      </Suspense>
       <div className="px-5 pt-3 text-[13px] text-faint">
         <BackLink locale={locale} fallbackLabel={DICT[locale].backToWorld} />
       </div>

@@ -11,7 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { SOURCES, type SourceId } from "../config/sources";
 import { sleep } from "./lib/http";
 import { joinCjkSpaces, toSlug } from "./normalize";
-import { mergeSimilarTopics } from "./ai/merge";
+import { mergeSameNameTopics, mergeSimilarTopics } from "./ai/merge";
 import { cleanupOldData } from "./cleanup";
 import { fillTaglines } from "./ai/tagline";
 import { processPendingKeywords } from "./ai/process";
@@ -141,6 +141,13 @@ async function main() {
       console.log(`\nAI 정리: 완료 ${ai.done} / 실패 ${ai.failed}${ai.models ? ` (${ai.models})` : ""}`);
     } catch (e) {
       console.log(`\nAI 정리 실패: ${e instanceof Error ? e.message : e}`);
+    }
+    // 이름이 띄어쓰기·문장부호만 다른 이슈는 매번 확인 (후보가 있을 때만 AI 호출)
+    try {
+      const m = await mergeSameNameTopics(db);
+      if (m.merged) console.log(`같은 이름 이슈 합치기: ${m.merged}개 합침${m.model ? ` (${m.model})` : ""}`);
+    } catch (e) {
+      console.log(`같은 이름 이슈 합치기 실패: ${e instanceof Error ? e.message : e}`);
     }
     // 비슷한 이슈 합치기는 AI 요청이 커서 3시간에 한 번만 (직접 AI만 돌릴 때는 항상)
     if (AI_ONLY || new Date().getUTCHours() % 3 === 0) {

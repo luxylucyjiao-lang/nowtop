@@ -2,7 +2,7 @@
 // 설명(summary)과 검색어·뉴스 제목만 근거로 쓴다. 이유를 모르면 "무엇/누구인지"를 짧게 쓴다.
 // 그래도 쓸 말이 없으면 빈 문자열로 저장해 다시 묻지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { LOCALES } from "../../config/limits";
+import { AI_LOCALES as LOCALES } from "../../config/limits";
 import { latestShownItems, latestSnapshots } from "../ranking";
 import { mapLimit, wikiIntro } from "./evidence";
 import { callJson } from "./providers";
@@ -102,6 +102,7 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
       .from("topic_localizations")
       .select("topic_id, locale, title, summary, tagline")
       .in("topic_id", ids.slice(i, i + 200))
+      .in("locale", LOCALES) // 다른 언어는 번역 단계(translate.ts)에서 en 문구를 옮긴다
       .is("tagline", null);
     if (error) throw new Error(`문구 대상 조회 실패: ${error.message}`);
     for (const r of (data ?? []) as Row[]) pending.set(r.topic_id, [...(pending.get(r.topic_id) ?? []), r]);

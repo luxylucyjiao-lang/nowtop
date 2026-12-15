@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AI } from "../../config/ai";
 import { CATEGORY_SLUGS, type CategorySlug } from "../../config/categories";
-import { LOCALES } from "../../config/limits";
+import { AI_LOCALES as LOCALES } from "../../config/limits";
 import { itemScore } from "../../lib/scoring";
 import { sleep } from "../lib/http";
 import { toSlug } from "../normalize";

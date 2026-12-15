@@ -76,7 +76,7 @@ export function Highlights({
           right={(it) => (
             <span className="flex items-baseline gap-2">
               <RankChange item={it} locale={locale} />
-              {locale === "ko" ? `${it.rank}위` : `#${it.rank}`}
+              {t.rankLabel(it.rank)}
             </span>
           )}
         />
@@ -87,7 +87,7 @@ export function Highlights({
           note={t.longestNote}
           items={longest}
           locale={locale}
-          right={(it) => `${t.onListFor(hoursOnList(it, asOf) ?? 0)} · ${locale === "ko" ? `${it.rank}위` : `#${it.rank}`}`}
+          right={(it) => `${t.onListFor(hoursOnList(it, asOf) ?? 0)} · ${t.rankLabel(it.rank)}`}
         />
       )}
     </div>

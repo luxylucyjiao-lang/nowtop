@@ -15,6 +15,7 @@ import { mergeSameNameTopics, mergeSimilarTopics } from "./ai/merge";
 import { detachStrayKeywords } from "./ai/verify";
 import { cleanupOldData } from "./cleanup";
 import { fillTaglines } from "./ai/tagline";
+import { translateTopics } from "./ai/translate";
 import { processPendingKeywords } from "./ai/process";
 import { computeGlobalRanking } from "./ranking";
 import { adminClient, finishRun, lastOkRunAt, saveList, startRun, type RankedItem } from "./store";
@@ -181,6 +182,13 @@ async function main() {
         if (tg.done) console.log(`짧은 문구: ${tg.done}개 이슈${tg.model ? ` (${tg.model})` : ""}`);
       } catch (e) {
         console.log(`짧은 문구 실패: ${e instanceof Error ? e.message : e}`);
+      }
+      // 순위에 보이는 이슈를 다른 화면 언어(일본어·중국어 등 7개)로 번역 (최대 4분)
+      try {
+        const tr = await translateTopics(db);
+        if (tr.done) console.log(`번역: ${tr.done}개 이슈${tr.model ? ` (${tr.model})` : ""}`);
+      } catch (e) {
+        console.log(`번역 실패: ${e instanceof Error ? e.message : e}`);
       }
     }
   }

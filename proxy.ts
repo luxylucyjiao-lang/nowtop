@@ -1,8 +1,11 @@
-// 언어 경로가 없는 주소(/, /keyword/...)로 들어오면 브라우저 언어에 맞춰 /ko 또는 /en 으로 보낸다
+// 언어 경로가 없는 주소(/, /keyword/...)로 들어오면 언어를 골라 보낸다:
+// 전에 메뉴에서 고른 언어(쿠키) → 브라우저 언어 (예: pt-BR → pt, zh-TW → zh) → 영어
 import { NextResponse, type NextRequest } from "next/server";
 import { DEFAULT_LOCALE, LOCALES } from "@/config/limits";
 
 function pickLocale(req: NextRequest): string {
+  const saved = req.cookies.get("nowtop-locale")?.value;
+  if (saved && (LOCALES as readonly string[]).includes(saved)) return saved;
   const accept = req.headers.get("accept-language") ?? "";
   for (const part of accept.split(",")) {
     const base = part.split(";")[0].trim().toLowerCase().split("-")[0];

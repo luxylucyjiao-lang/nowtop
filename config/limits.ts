@@ -12,6 +12,11 @@ export const LIMITS = {
   sitemapMinAppearances: 2, // 이 횟수 이상 등장한 키워드만 sitemap·색인 대상
 } as const;
 
-export const LOCALES = ["en", "ko"] as const;
+// 화면 언어. en·ko는 AI가 이슈를 정리할 때 바로 쓰고, 나머지는 순위에 보이는 이슈만 따로 번역한다 (collector/ai/translate.ts)
+export const LOCALES = ["en", "ko", "ja", "zh", "es", "pt", "id", "de", "fr"] as const;
 export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = "en";
+export const AI_LOCALES = ["en", "ko"] as const; // AI 정리 단계에서 바로 쓰는 언어
+export const TRANSLATED_LOCALES = LOCALES.filter((l) => !(AI_LOCALES as readonly string[]).includes(l));
+// 언어 선택 메뉴에 보이는 이름 (각 언어로)
+export const LOCALE_NAMES: Record<Locale, string> = { en: "English", ko: "한국어", ja: "日本語", zh: "简体中文", es: "Español", pt: "Português", id: "Bahasa Indonesia", de: "Deutsch", fr: "Français" };

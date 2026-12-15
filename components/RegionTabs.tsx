@@ -6,7 +6,11 @@ import { DICT, type Locale } from "@/lib/i18n";
 
 // 상단 지역 메뉴: 전 세계 / 지금 세계 화제에 많이 참여하는 나라 3곳 / 접속한 기기 언어의 나라 / 더보기
 // quick은 서버가 최신 순위로 고른 나라 (없으면 언어별 기본값)
-const DEFAULT_QUICK: Record<Locale, string[]> = { ko: ["KR", "US", "JP"], en: ["US", "GB", "IN"] };
+// 서버에서 아직 많이 검색된 나라를 못 받았을 때 보이는 기본 나라 (그 언어 사용자가 많은 곳 먼저)
+const DEFAULT_QUICK: Record<Locale, string[]> = {
+  en: ["US", "GB", "IN"], ko: ["KR", "US", "JP"], ja: ["JP", "US", "KR"], zh: ["CN", "TW", "HK"], es: ["ES", "MX", "AR"],
+  pt: ["BR", "US", "ES"], id: ["ID", "US", "SG"], de: ["DE", "US", "GB"], fr: ["FR", "CA", "US"],
+};
 
 // 언어만 있고 나라가 없을 때(예: "vi") 쓰는 나라. 영어는 나라를 알 수 없어 넣지 않는다
 const LANG_COUNTRY: Record<string, string> = {

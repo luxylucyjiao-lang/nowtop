@@ -30,6 +30,20 @@ const en = {
   notFound: "We couldn't find this topic. It may have dropped out of the rankings.",
   footer: "Rankings are built from public trending lists. Summaries are written by AI and may contain errors.",
   originalTerm: "Searched as",
+  bestRank: (n: number) => `Peak #${n}`,
+  onListFor: (hours: number) => (hours < 1 ? "Under 1h on list" : hours < 48 ? `${hours}h on list` : `${Math.floor(hours / 24)}d on list`),
+  risingHeading: "Just in",
+  risingNote: "New to the ranking since the last update",
+  longestHeading: "Staying longest",
+  longestNote: "Longest time in the ranking without dropping out",
+  rankUp: (n: number) => `up ${n}`,
+  rankDown: (n: number) => `down ${n}`,
+  newEntry: "new",
+  countrySourceHeading: (name: string, source: string) => `${source} trends in ${name}`,
+  metaHome: (top: string[]) =>
+    `What the world is searching now: ${top.map((x, i) => `#${i + 1} ${x}`).join(", ")}. Google Trends, YouTube, Wikipedia and Baidu from 27 countries, updated every 90 minutes.`,
+  metaCountry: (name: string, top: string[]) =>
+    `Trending in ${name} now: ${top.map((x, i) => `#${i + 1} ${x}`).join(", ")}. With why each topic is trending.`,
 };
 
 const ko: typeof en = {
@@ -55,6 +69,20 @@ const ko: typeof en = {
   notFound: "이 이슈를 찾을 수 없습니다. 순위에서 빠졌을 수 있습니다.",
   footer: "공개된 인기 검색어 목록을 모아 순위를 만듭니다. 설명은 AI가 작성하며 오류가 있을 수 있습니다.",
   originalTerm: "검색어",
+  bestRank: (n) => `최고 ${n}위`,
+  onListFor: (hours) => (hours < 1 ? "1시간 미만" : hours < 48 ? `${hours}시간째` : `${Math.floor(hours / 24)}일째`),
+  risingHeading: "새로 떠오른 것",
+  risingNote: "직전 갱신 이후 순위에 새로 들어온 이슈",
+  longestHeading: "가장 오래 머문 것",
+  longestNote: "순위에서 빠지지 않고 가장 오래 머문 이슈",
+  rankUp: (n) => `${n}계단 상승`,
+  rankDown: (n) => `${n}계단 하락`,
+  newEntry: "새로 진입",
+  countrySourceHeading: (name, source) => `${name} ${source} 인기`,
+  metaHome: (top) =>
+    `지금 전 세계가 검색하는 것: ${top.map((x, i) => `${i + 1}위 ${x}`).join(", ")}. 27개국 구글 트렌드·유튜브·위키백과·바이두를 모아 1시간 30분마다 갱신합니다.`,
+  metaCountry: (name, top) =>
+    `지금 ${name}에서 많이 검색하는 것: ${top.map((x, i) => `${i + 1}위 ${x}`).join(", ")}. 왜 떴는지 함께 알려 드립니다.`,
 };
 
 export const DICT: Record<Locale, typeof en> = { en, ko };

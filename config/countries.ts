@@ -59,6 +59,16 @@ export function getRegion(code: string): Region | undefined {
   return REGIONS.find((r) => r.code === code.toUpperCase());
 }
 
+// 위키백과 국가별 데이터가 없는 나라 (Wikimedia 비공개, 대체 언어판도 품질 문제로 사용 안 함)
+export const WIKI_UNAVAILABLE = ["HK", "VN", "TR"];
+
+// 그 지역을 수집하는 플랫폼 (나라별 페이지의 플랫폼 탭)
+export function sourcesFor(code: string): ("google-trends" | "youtube" | "wikipedia" | "baidu")[] {
+  const c = code.toUpperCase();
+  if (c in EXTRA_SCOPES) return ["baidu"];
+  return WIKI_UNAVAILABLE.includes(c) ? ["google-trends", "youtube"] : ["google-trends", "youtube", "wikipedia"];
+}
+
 export function getCountry(code: string): Country | undefined {
   return COUNTRIES.find((c) => c.code === code.toUpperCase());
 }

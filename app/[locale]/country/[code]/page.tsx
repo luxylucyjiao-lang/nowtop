@@ -2,11 +2,10 @@ import type { Metadata } from "next";
 import { locale as rootLocale } from "next/root-params";
 import { Suspense } from "react";
 import { REGION_CODES, getRegion } from "@/config/countries";
-import { LIMITS, LOCALES } from "@/config/limits";
-import { RankList } from "@/components/RankList";
+import { LOCALES } from "@/config/limits";
+import { CountryView, countryTopTitles } from "@/components/CountryView";
 import { RegionTabs } from "@/components/RegionTabs";
-import { getCountryRanking } from "@/lib/data";
-import { DICT, formatTime, hasLocale, type Locale } from "@/lib/i18n";
+import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 
 type Props = PageProps<"/[locale]/country/[code]">;
 
@@ -19,28 +18,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const c = getRegion(code);
   if (!c || !hasLocale(locale)) return { robots: { index: false } };
   const path = (l: string) => `/${l}/country/${code}`;
+  const top = await countryTopTitles(c.code, locale);
   return {
     title: DICT[locale].countryHeading(c.name[locale]),
+    description: top.length ? DICT[locale].metaCountry(c.name[locale], top) : undefined,
     alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((l) => [l, path(l)])) },
   };
 }
 
 async function Content({ params, locale }: { params: Props["params"]; locale: Locale }) {
   const { code } = await params;
-  const t = DICT[locale];
-  const c = getRegion(code);
-  if (!c) return <p className="px-5 py-10 text-muted">{t.noData}</p>;
-  const data = await getCountryRanking(c.code, locale, LIMITS.country);
-  return (
-    <>
-      <RegionTabs locale={locale} active={c.code} />
-      <section className="px-5 pt-7 pb-2">
-        <h1 className="font-serif text-[28px] leading-[1.3] font-bold">{t.countryHeading(c.name[locale])}</h1>
-        {data.collectedAt && <p className="mt-2 text-xs text-faint">{formatTime(data.collectedAt, locale)}</p>}
-      </section>
-      <RankList items={data.items} locale={locale} firstScreen={LIMITS.country} summaries={3} mode="country" />
-    </>
-  );
+  return <CountryView code={code} locale={locale} />;
 }
 
 export default async function CountryPage({ params }: Props) {

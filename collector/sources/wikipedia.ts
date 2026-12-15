@@ -1,6 +1,6 @@
 // Wikimedia Pageviews: 국가별 인기 문서 (하루 1번, 하루~이틀 늦게 공개됨)
 // 이용 조건: 연락처가 들어간 User-Agent 필수 → COLLECTOR_CONTACT_EMAIL 환경변수 사용
-import { COUNTRIES, wikiLangsOf } from "../../config/countries";
+import { COUNTRIES, WIKI_UNAVAILABLE, wikiLangsOf } from "../../config/countries";
 import { fetchJson, HttpError } from "../lib/http";
 import type { SourceModule } from "./types";
 
@@ -18,7 +18,7 @@ const MAIN_PAGES = new Set([
 // 러시아는 러시아어판 전체 순위로 대신한다 (사용자 대부분이 러시아, 2026-12-15 목록 품질 확인).
 // 베트남어·튀르키예어판 전체 순위는 성인물·봇 조회수가 많이 섞여 제외. 홍콩은 중국어판이 대만과 겹쳐 제외.
 const BY_LANGUAGE: Record<string, string> = { RU: "ru" };
-const NO_DATA = new Set(["HK", "VN", "TR"]);
+const NO_DATA = new Set(WIKI_UNAVAILABLE);
 
 function isContentArticle(a: WikiArticle): boolean {
   if (!a.project.endsWith(".wikipedia")) return false; // commons 등 제외

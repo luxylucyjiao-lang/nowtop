@@ -1,14 +1,22 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LIMITS, LOCALES } from "@/config/limits";
+import { Highlights } from "@/components/Highlights";
 import { RankList } from "@/components/RankList";
 import { RegionTabs } from "@/components/RegionTabs";
 import { getGlobalRanking } from "@/lib/data";
 import { DICT, formatTime, hasLocale } from "@/lib/i18n";
 
+// 종합 순위는 100위까지 계산해 두고, 목록은 50위까지 보여준다 ("새로 떠오른 것"은 100위 안에서 찾음)
+const FETCH = LIMITS.globalMax * 2;
+
 export async function generateMetadata({ params }: PageProps<"/[locale]">): Promise<Metadata> {
   const { locale } = await params;
+  if (!hasLocale(locale)) return {};
+  const data = await getGlobalRanking(locale, FETCH);
+  const top = data.items.slice(0, 5).map((it) => it.title);
   return {
+    description: top.length ? DICT[locale].metaHome(top) : undefined,
     alternates: {
       canonical: `/${locale}`,
       languages: Object.fromEntries(LOCALES.map((l) => [l, `/${l}`])),
@@ -20,7 +28,7 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
   const { locale } = await params;
   if (!hasLocale(locale)) notFound();
   const t = DICT[locale];
-  const data = await getGlobalRanking(locale, LIMITS.globalMax);
+  const data = await getGlobalRanking(locale, FETCH);
 
   return (
     <>
@@ -35,7 +43,15 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
           <p className="mt-2 text-xs text-faint">{t.basis(formatTime(data.computedAt, locale), data.countries, data.sources)}</p>
         )}
       </section>
-      <RankList items={data.items} locale={locale} firstScreen={LIMITS.globalFirstScreen} summaries={3} mode="world" />
+      <RankList
+        items={data.items.slice(0, LIMITS.globalMax)}
+        locale={locale}
+        firstScreen={LIMITS.globalFirstScreen}
+        summaries={3}
+        mode="world"
+        asOf={data.computedAt}
+      />
+      <Highlights items={data.items} locale={locale} asOf={data.computedAt} />
     </>
   );
 }

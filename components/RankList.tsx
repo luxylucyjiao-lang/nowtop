@@ -8,16 +8,61 @@ export function categoryName(slug: string | null, locale: Locale) {
   return CATEGORIES.find((c) => c.slug === slug)?.name[locale] ?? null;
 }
 
-function Row({ item, locale, withSummary, mode }: { item: RankItem; locale: Locale; withSummary: boolean; mode: "world" | "country" }) {
+export function hoursOnList(item: RankItem, asOf?: string | null) {
+  if (!item.since || !asOf) return null;
+  return Math.max(0, Math.floor((new Date(asOf).getTime() - new Date(item.since).getTime()) / 3600e3));
+}
+
+// 순위 변화 표시: ▲ 상승(빨강) ▼ 하락(파랑) NEW 새로 진입. 변화 없으면 표시하지 않음
+export function RankChange({ item, locale }: { item: RankItem; locale: Locale }) {
   const t = DICT[locale];
+  if (item.change === undefined || item.change === 0) return null;
+  if (item.change === "new")
+    return (
+      <span className="text-[11px] font-semibold tracking-wide text-red-600 dark:text-red-400" title={t.newEntry}>
+        NEW
+      </span>
+    );
+  const up = item.change > 0;
+  return (
+    <span
+      className={up ? "text-red-600 dark:text-red-400" : "text-blue-600 dark:text-blue-400"}
+      title={up ? t.rankUp(item.change) : t.rankDown(-item.change)}
+    >
+      {up ? "▲" : "▼"}
+      {Math.abs(item.change)}
+    </span>
+  );
+}
+
+function Row({
+  item,
+  locale,
+  withSummary,
+  mode,
+  asOf,
+}: {
+  item: RankItem;
+  locale: Locale;
+  withSummary: boolean;
+  mode: "world" | "country";
+  asOf?: string | null;
+}) {
+  const t = DICT[locale];
+  const hours = hoursOnList(item, asOf);
   const meta = [
     mode === "world" ? t.countriesN(item.countryCount) : item.sources?.map((s) => SOURCES[s].name[locale]).join(", "),
     categoryName(item.category, locale),
+    item.bestRank && item.bestRank < item.rank ? t.bestRank(item.bestRank) : null,
+    hours !== null && hours >= 1 && item.change !== "new" ? t.onListFor(hours) : null,
   ].filter(Boolean);
   return (
     <li className="border-b border-line last:border-0">
       <Link href={`/${locale}/keyword/${encodeURIComponent(item.slug)}`} prefetch={true} className="group block px-5 py-5">
-        <div className="mb-1 text-[13px] tabular-nums text-faint">{item.rank}</div>
+        <div className="mb-1 flex items-baseline gap-2 text-[13px] tabular-nums text-faint">
+          <span>{item.rank}</span>
+          <RankChange item={item} locale={locale} />
+        </div>
         <h3 className="font-serif text-[19px] font-bold leading-snug group-hover:underline group-hover:underline-offset-4">{item.title}</h3>
         {item.original && <div className="mt-0.5 text-[13px] text-faint">{item.original}</div>}
         {withSummary && item.summary && <p className="mt-1.5 text-[15px] leading-relaxed text-muted">{item.summary}</p>}
@@ -33,12 +78,14 @@ export function RankList({
   firstScreen,
   summaries,
   mode,
+  asOf,
 }: {
   items: RankItem[];
   locale: Locale;
   firstScreen: number; // 처음에 보이는 개수 (나머지는 "더 보기"로 펼침)
   summaries: number; // 설명을 붙일 상위 개수
   mode: "world" | "country";
+  asOf?: string | null; // 순위 계산 시각 (머문 시간 계산용)
 }) {
   const t = DICT[locale];
   if (!items.length) return <p className="px-5 py-10 text-muted">{t.noData}</p>;
@@ -48,7 +95,7 @@ export function RankList({
     <>
       <ol>
         {head.map((it) => (
-          <Row key={it.slug} item={it} locale={locale} withSummary={it.rank <= summaries} mode={mode} />
+          <Row key={it.slug} item={it} locale={locale} withSummary={it.rank <= summaries} mode={mode} asOf={asOf} />
         ))}
       </ol>
       {tail.length > 0 && (
@@ -58,7 +105,7 @@ export function RankList({
           </summary>
           <ol>
             {tail.map((it) => (
-              <Row key={it.slug} item={it} locale={locale} withSummary={false} mode={mode} />
+              <Row key={it.slug} item={it} locale={locale} withSummary={false} mode={mode} asOf={asOf} />
             ))}
           </ol>
         </details>

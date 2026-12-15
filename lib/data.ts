@@ -2,7 +2,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
 import { latestSnapshots, type Snap } from "@/collector/ranking";
-import { SOURCES, type SourceId } from "@/config/sources";
+import { SOURCE_IDS, SOURCES, type SourceId } from "@/config/sources";
 import { itemScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
 
@@ -32,7 +32,55 @@ export type RankItem = {
   sourceCount: number;
   sources?: SourceId[];
   original?: string;
+  // 종합 순위 기록에서 계산 (기록이 2회 이상 있을 때만)
+  change?: number | "new"; // 직전 계산 대비 오른 칸 수 (+ 상승, − 하락), 직전에 없었으면 "new"
+  bestRank?: number; // 이번에 순위에 머문 동안의 최고 순위
+  since?: string; // 이번에 순위에 들어온 시각 (계속 머문 시작점)
 };
+
+const HISTORY_HOURS = 72;
+
+// 최근 종합 순위 기록: 계산 시각(최신순)과 시각별 {이슈 키 → 순위}
+async function rankHistory(client: ReturnType<typeof db>) {
+  const since = new Date(Date.now() - HISTORY_HOURS * 3600e3).toISOString();
+  const byTime = new Map<string, Map<string, number>>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await client
+      .from("global_rankings")
+      .select("computed_at, rank, topic_id, keyword_id")
+      .gte("computed_at", since)
+      .order("computed_at", { ascending: false })
+      .order("rank")
+      .range(from, from + 999);
+    if (error) throw new Error(`순위 기록 조회 실패: ${error.message}`);
+    for (const r of data ?? []) {
+      const m = byTime.get(r.computed_at) ?? new Map<string, number>();
+      m.set(r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`, r.rank);
+      byTime.set(r.computed_at, m);
+    }
+    if (!data || data.length < 1000) break;
+  }
+  const times = [...byTime.keys()].sort().reverse();
+  return { times, byTime };
+}
+
+// 두 계산 사이가 이보다 벌어지면(수집이 멈췄던 구간) 그 사이에 순위에 있었다고 보지 않는다
+const MAX_GAP_MS = 4 * 3600e3;
+const gap = (a: string, b: string) => new Date(a).getTime() - new Date(b).getTime();
+
+function withHistory(key: string, rank: number, h: Awaited<ReturnType<typeof rankHistory>>) {
+  if (h.times.length < 2 || gap(h.times[0], h.times[1]) > MAX_GAP_MS) return {};
+  const prev = h.byTime.get(h.times[1])!.get(key);
+  let i = 0;
+  let best = rank;
+  while (i + 1 < h.times.length && gap(h.times[i], h.times[i + 1]) <= MAX_GAP_MS) {
+    const r = h.byTime.get(h.times[i + 1])!.get(key);
+    if (r === undefined) break;
+    best = Math.min(best, r);
+    i++;
+  }
+  return { change: prev === undefined ? ("new" as const) : prev - rank, bestRank: best, since: h.times[i] };
+}
 
 function localize(t: TopicRow | null, locale: Locale) {
   const l = t?.topic_localizations?.find((x) => x.locale === locale) ?? t?.topic_localizations?.find((x) => x.locale === "en");
@@ -61,12 +109,13 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
   const { data, error } = await client
     .from("global_rankings")
     .select(
-      "rank, country_count, source_count, topics(id, slug, name, category, topic_localizations(locale, title, summary)), keywords(id, slug, text, category, topic_id)",
+      "rank, topic_id, keyword_id, country_count, source_count, topics(id, slug, name, category, topic_localizations(locale, title, summary)), keywords(id, slug, text, category, topic_id)",
     )
     .eq("computed_at", computedAt)
     .order("rank")
     .limit(limit);
   if (error) throw new Error(`순위 조회 실패: ${error.message}`);
+  const history = await rankHistory(client);
 
   const items: RankItem[] = (data ?? []).map((r) => {
     const t = r.topics as unknown as TopicRow | null;
@@ -80,6 +129,7 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
       category: t?.category ?? k?.category ?? null,
       countryCount: r.country_count,
       sourceCount: r.source_count,
+      ...withHistory(r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`, r.rank, history),
     };
   });
   const cov = coverage(await latestSnapshots(client));
@@ -87,12 +137,17 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
 }
 
 // 나라별 순위: 그 나라의 최근 목록들을 이슈 단위로 합산
-export async function getCountryRanking(code: string, locale: Locale, limit: number) {
+// source를 주면 그 플랫폼 목록만 사용한다
+export async function getCountryRanking(code: string, locale: Locale, limit: number, source?: SourceId) {
   "use cache";
   cacheRankings();
   const client = db();
-  const snaps = new Map([...(await latestSnapshots(client))].filter(([, s]) => s.scope === code));
-  if (!snaps.size) return { collectedAt: null, items: [] as RankItem[] };
+  const all = [...(await latestSnapshots(client))].filter(([, s]) => s.scope === code);
+  const available = [...new Set(all.map(([, s]) => s.source_id))].sort(
+    (a, b) => SOURCE_IDS.indexOf(a) - SOURCE_IDS.indexOf(b),
+  );
+  const snaps = new Map(source ? all.filter(([, s]) => s.source_id === source) : all);
+  if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available };
 
   const { data, error } = await client
     .from("snapshot_items")
@@ -147,7 +202,7 @@ export async function getCountryRanking(code: string, locale: Locale, limit: num
     };
   });
   const collectedAt = [...snaps.values()].map((s) => s.collected_at).sort().at(-1) ?? null;
-  return { collectedAt, items };
+  return { collectedAt, items, available };
 }
 
 export type Appearance = { scope: string; source: SourceId; rank: number };

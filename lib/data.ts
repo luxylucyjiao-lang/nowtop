@@ -126,10 +126,15 @@ function withHistory(key: string, rank: number, h: Awaited<ReturnType<typeof ran
 
 // 세계·카테고리 목록의 원래 검색어: 제목과 다르고, 긴 영상 제목이 아닐 때만 (짧은 검색어·곡명 등)
 const ORIGINAL_MAX = 40;
+// 대소문자·띄어쓰기·문장부호만 다르면 같은 말로 본다 ("Avengers Doomsday" = "Avengers: Doomsday")
+const sameWords = (a: string, b: string) => {
+  const n = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+  return n(a) === n(b);
+};
 function originalTerm(text: string | undefined, title: string) {
   if (!text) return undefined;
   const t = text.replace(/_/g, " ").trim();
-  if (t.length > ORIGINAL_MAX || t.toLowerCase() === title.toLowerCase()) return undefined;
+  if (t.length > ORIGINAL_MAX || sameWords(t, title)) return undefined;
   return t;
 }
 
@@ -370,7 +375,8 @@ export async function getCountryRanking(
       countryCount: 1,
       sourceCount: g.sources.size,
       sources: [...g.sources],
-      original: g.keyword.text !== title ? g.keyword.text : undefined,
+      // 나라 페이지는 긴 영상 제목도 보여준다. 대소문자·문장부호만 다르면 같은 것으로 본다
+      original: sameWords(g.keyword.text, title) ? undefined : g.keyword.text,
     };
   });
   const collectedAt = [...snaps.values()].map((s) => s.collected_at).sort().at(-1) ?? null;

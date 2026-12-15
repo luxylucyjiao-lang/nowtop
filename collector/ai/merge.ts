@@ -10,7 +10,12 @@ Never group everyday searches about different places (weather, lottery results, 
 For each group pick "keep": the id whose name is the best general name. Return JSON {"groups":[{"keep":id,"merge":[ids]}]}; return {"groups":[]} if none.`;
 
 // 띄어쓰기·문장부호만 다른 이름 (예: "범죄도시5" / "범죄도시 5")
-const normName = (s: string) => s.toLowerCase().normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "");
+// 경기 이름은 팀 순서가 바뀌어도 같은 이름으로 본다 ("A vs B" = "B vs A")
+const normName = (s: string) => {
+  const n = (x: string) => x.toLowerCase().normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "");
+  const sides = s.split(/\s+(?:vs\.?|v|대|対|对|พบ)\s+/i);
+  return sides.length === 2 ? sides.map(n).sort().join("vs") : n(s);
+};
 
 const SAME_NAME_SYSTEM = `You check candidate duplicates on a trending-topics website. Each group holds topics whose names are written almost the same.
 For each group decide from the summaries whether they are the SAME real-world subject. Different people with the same name, different matches between the same teams, or different seasons/editions are NOT the same.

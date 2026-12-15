@@ -10,15 +10,15 @@
 ## 2. 데이터 소스
 | 소스 | 범위 | 주기 | 저장 / 표시 | 비고 |
 |---|---|---|---|---|
-| Google Trends RSS | 26개국 | 1시간 30분 | 전부 / 10 | 비공식 RSS, 요청 간격, 이미지 미사용, 출처 표기 |
-| Wikipedia (top-per-country) | 26개국 | 1일 | 100 / 20 | 연락처 포함 User-Agent 필수, 하루 지연, 시스템 문서 필터 |
+| Google Trends RSS | 27개국 | 1시간 30분 | 전부 / 10 | 비공식 RSS, 요청 간격, 이미지 미사용, 출처 표기 |
+| Wikipedia (top-per-country) | 24개국 | 1일 (3시간마다 확인) | 100 / 20 | 연락처 포함 User-Agent 필수, 하루 지연, 시스템 문서 필터 |
 | Baidu 热搜 | 중국 | 1시간 30분 | 전부 / 30 | 비공식, 실패해도 무시, 끄기 스위치 |
-| YouTube 인기 동영상 | 26개국 | 1시간 30분 | 50 / 20 | 공식 API (무료 키) |
+| YouTube 인기 동영상 | 27개국 | 1시간 30분 | 50 / 20 | 공식 API (무료 키) |
 | ~~Google News 주요 기사~~ | — | — | — | **사용 안 함**: RSS 약관이 "개인적·비상업적 피드 리더 용도 외 금지" (2026-12-04 확인) |
 
-- 위키백과는 그 나라 언어판 문서만 집계 (`config/countries.ts`의 `wikiLangs`). 홍콩·베트남·튀르키예는 Wikimedia가 국가별 데이터를 공개하지 않음.
+- 위키백과는 그 나라 언어판 문서만 집계 (`config/countries.ts`의 `wikiLangs`). 홍콩·베트남·튀르키예·러시아는 Wikimedia가 국가별 데이터를 공개하지 않음. 러시아만 러시아어판 전체 순위로 대신함(베트남어·튀르키예어판은 성인물·봇 조회수가 많아 제외).
 
-수집 국가(26): US, GB, CA, AU, IN, JP, KR, TW, HK, SG, ID, PH, VN, TH, DE, FR, IT, ES, NL, PL, TR, BR, MX, AR, ZA, NG
+수집 국가(27): US, GB, CA, AU, IN, JP, KR, TW, HK, SG, ID, PH, VN, TH, DE, FR, IT, ES, NL, PL, RU, TR, BR, MX, AR, ZA, NG
 
 각 소스는 독립 모듈. 하나가 실패해도 나머지는 저장.
 
@@ -69,3 +69,6 @@ GitHub Actions(1시간 30분마다, 하루 16번. 비공개 저장소 무료 한
 | 6 자동 수집 | GitHub 저장소 생성, Secrets 등록 |
 | 7 배포 | Vercel 연결, 환경변수 입력 |
 | 8 검색 등록 | Google Search Console 등록, sitemap 제출 |
+
+
+**구글 외 포털 조사 (2026-12-15)**: 얀덱스(러시아)·덕덕고·빙은 공개 인기 목록 없음. 베트남 Cốc Cốc은 분기별 보고서만 있고 실시간 목록 없음 → 각 나라는 구글 트렌드·유튜브(·위키백과)로 커버.

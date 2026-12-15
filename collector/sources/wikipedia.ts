@@ -11,10 +11,13 @@ type WikiResponse = { items?: { articles?: WikiArticle[] }[] };
 const MAIN_PAGES = new Set([
   "Main_Page", "メインページ", "Hauptseite", "Accueil_principal", "Pagina_principale",
   "Wikipedia:Portada", "Página_principal", "Hoofdpagina", "Strona_główna", "Ana_Sayfa",
-  "Trang_Chính", "หน้าหลัก", "Halaman_Utama", "-", "Undefined",
+  "Trang_Chính", "หน้าหลัก", "Halaman_Utama", "Заглавная_страница", "-", "Undefined",
 ]);
 
-// Wikimedia가 개인정보 보호를 위해 국가별 데이터를 공개하지 않는 지역 (2026-12-04 확인: 404)
+// Wikimedia가 개인정보 보호를 위해 국가별 데이터를 공개하지 않는 지역 (404 확인: HK·VN·TR 2026-12-04, RU 2026-12-15)
+// 러시아는 러시아어판 전체 순위로 대신한다 (사용자 대부분이 러시아, 2026-12-15 목록 품질 확인).
+// 베트남어·튀르키예어판 전체 순위는 성인물·봇 조회수가 많이 섞여 제외. 홍콩은 중국어판이 대만과 겹쳐 제외.
+const BY_LANGUAGE: Record<string, string> = { RU: "ru" };
 const NO_DATA = new Set(["HK", "VN", "TR"]);
 
 function isContentArticle(a: WikiArticle): boolean {
@@ -49,15 +52,28 @@ export const wikipedia: SourceModule = {
       const day = utcDay(daysAgo);
       const ymd = day.toISOString().slice(0, 10).split("-").join("/");
       try {
-        const res = await fetchJson<WikiResponse>(
-          `https://wikimedia.org/api/rest_v1/metrics/pageviews/top-per-country/${scope}/all-access/${ymd}`,
-          { headers },
-        );
-        // 그 나라 언어판 문서만 인정 (영어 위키 문서가 여러 나라에 중복 집계되는 것 방지)
-        const langs = wikiLangsOf(scope);
-        const articles = (res.items?.[0]?.articles ?? []).filter(
-          (a) => isContentArticle(a) && langs.includes(a.project.split(".")[0]),
-        );
+        let articles: WikiArticle[];
+        const byLang = BY_LANGUAGE[scope];
+        if (byLang) {
+          // 언어판 전체 순위 (나라 구분 없음)
+          const res = await fetchJson<{ items?: { articles?: { article: string; views: number; rank: number }[] }[] }>(
+            `https://wikimedia.org/api/rest_v1/metrics/pageviews/top/${byLang}.wikipedia/all-access/${ymd}`,
+            { headers },
+          );
+          articles = (res.items?.[0]?.articles ?? [])
+            .map((a) => ({ article: a.article, project: `${byLang}.wikipedia`, views_ceil: a.views, rank: a.rank }))
+            .filter(isContentArticle);
+        } else {
+          const res = await fetchJson<WikiResponse>(
+            `https://wikimedia.org/api/rest_v1/metrics/pageviews/top-per-country/${scope}/all-access/${ymd}`,
+            { headers },
+          );
+          // 그 나라 언어판 문서만 인정 (영어 위키 문서가 여러 나라에 중복 집계되는 것 방지)
+          const langs = wikiLangsOf(scope);
+          articles = (res.items?.[0]?.articles ?? []).filter(
+            (a) => isContentArticle(a) && langs.includes(a.project.split(".")[0]),
+          );
+        }
         return {
           collectedAt: day, // 날짜 기준으로 저장 → 같은 날짜를 두 번 저장하지 않음
           items: articles.map((a) => {

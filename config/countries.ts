@@ -31,6 +31,7 @@ export const COUNTRIES: Country[] = [
   { code: "ES", name: { en: "Spain", ko: "스페인" }, newsLang: "es" },
   { code: "NL", name: { en: "Netherlands", ko: "네덜란드" }, newsLang: "nl" },
   { code: "PL", name: { en: "Poland", ko: "폴란드" }, newsLang: "pl" },
+  { code: "RU", name: { en: "Russia", ko: "러시아" }, newsLang: "ru" }, // 얀덱스는 공개 인기 목록이 없어 구글·위키백과·유튜브로 대신
   { code: "TR", name: { en: "Türkiye", ko: "튀르키예" }, newsLang: "tr" },
   { code: "BR", name: { en: "Brazil", ko: "브라질" }, newsLang: "pt-BR" },
   { code: "MX", name: { en: "Mexico", ko: "멕시코" }, newsLang: "es-419" },

@@ -1,7 +1,12 @@
 @import "tailwindcss";
 
-/* 담백한 흑백 + 여백. 다크 모드는 휴대폰/PC 설정을 따른다 */
+/* 담백한 흑백 + 여백.
+   다크 모드: 처음에는 휴대폰/PC 설정을 따르고, 위쪽 버튼으로 바꾸면 그 선택을 기억한다.
+   <html data-theme="dark|light">는 화면이 그려지기 전에 layout의 작은 스크립트가 정한다 (깜빡임 방지) */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
+  color-scheme: light;
   --bg: #ffffff;
   --fg: #191919;
   --muted: #6b6b6b;
@@ -10,15 +15,14 @@
   --link: #1a5fb4;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #121212;
-    --fg: #ededed;
-    --muted: #a3a3a3;
-    --faint: #7d7d7d;
-    --line: #2a2a2a;
-    --link: #8ab4f8;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121212;
+  --fg: #ededed;
+  --muted: #a3a3a3;
+  --faint: #7d7d7d;
+  --line: #2a2a2a;
+  --link: #8ab4f8;
 }
 
 @theme inline {

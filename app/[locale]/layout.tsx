@@ -10,6 +10,7 @@ import { notFound } from "next/navigation";
 import { LOCALES } from "@/config/limits";
 import { Header } from "@/components/Header";
 import { NavTracker } from "@/components/BackNav";
+import { THEME_INIT } from "@/components/ThemeToggle";
 import { DICT, hasLocale, SITE_NAME } from "@/lib/i18n";
 import "../globals.css";
 
@@ -31,7 +32,11 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[lo
   const { locale } = await params;
   if (!hasLocale(locale)) notFound();
   return (
-    <html lang={locale} className="antialiased">
+    // data-theme은 아래 스크립트가 화면을 그리기 전에 바꾸므로 서버 화면과 달라도 경고하지 않게 한다
+    <html lang={locale} className="antialiased" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
+      </head>
       <body className="min-h-dvh">
         <div className="mx-auto max-w-[680px]">
           <NavTracker />

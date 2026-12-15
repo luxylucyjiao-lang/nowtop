@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
-import { COUNTRIES, getRegion } from "@/config/countries";
+import { useRef, useSyncExternalStore, type RefObject } from "react";
+import { COUNTRIES, getRegion, REGIONS } from "@/config/countries";
 import { DICT, type Locale } from "@/lib/i18n";
 
 // 상단 지역 메뉴: 전 세계 / 지금 세계 화제에 많이 참여하는 나라 3곳 / 접속한 기기 언어의 나라 / 더보기
@@ -32,6 +32,7 @@ const subscribe = () => () => {};
 export function RegionTabs({ locale, active, quick }: { locale: Locale; active: string; quick?: string[] }) {
   const t = DICT[locale];
   const mine = useSyncExternalStore(subscribe, deviceCountry, () => "");
+  const dialog = useRef<HTMLDialogElement>(null);
   const codes = [...(quick?.length ? quick : DEFAULT_QUICK[locale])];
   if (mine && !codes.includes(mine)) codes.push(mine);
   // 지금 보고 있는 나라가 바로가기에 없으면 그 나라도 더보기 앞에 보여준다
@@ -43,17 +44,66 @@ export function RegionTabs({ locale, active, quick }: { locale: Locale; active: 
     { key: "all", label: t.more, href: `/${locale}/country` },
   ];
   return (
-    <nav className="flex gap-5 overflow-x-auto border-b border-line px-5 text-[15px] whitespace-nowrap">
-      {tabs.map((tab) => (
-        <Link
-          key={tab.key}
-          href={tab.href}
-          aria-current={tab.key === active ? "page" : undefined}
-          className={tab.key === active ? "-mb-px border-b border-fg py-3 text-fg" : "py-3 text-faint hover:text-fg"}
-        >
-          {tab.label}
-        </Link>
-      ))}
-    </nav>
+    <>
+      <nav className="flex gap-5 overflow-x-auto border-b border-line px-5 text-[15px] whitespace-nowrap">
+        {tabs.map((tab) => (
+          <Link
+            key={tab.key}
+            href={tab.href}
+            aria-current={tab.key === active ? "page" : undefined}
+            aria-haspopup={tab.key === "all" ? "dialog" : undefined}
+            // 더보기: 페이지로 넘어가지 않고 나라 목록 팝업을 연다 (자바스크립트가 없으면 나라 목록 페이지로)
+            onClick={
+              tab.key === "all"
+                ? (e) => {
+                    e.preventDefault();
+                    dialog.current?.showModal();
+                  }
+                : undefined
+            }
+            className={tab.key === active ? "-mb-px border-b border-fg py-3 text-fg" : "py-3 text-faint hover:text-fg"}
+          >
+            {tab.label}
+          </Link>
+        ))}
+      </nav>
+      <CountryDialog ref={dialog} locale={locale} active={active} />
+    </>
+  );
+}
+
+// 모든 나라 팝업: 바깥(어두운 부분)을 누르거나 Esc, 닫기 버튼, 나라를 고르면 닫힌다
+function CountryDialog({ ref, locale, active }: { ref: RefObject<HTMLDialogElement | null>; locale: Locale; active: string }) {
+  const t = DICT[locale];
+  const list = [...REGIONS].sort((a, b) => a.name[locale].localeCompare(b.name[locale], locale));
+  const close = () => ref.current?.close();
+  return (
+    <dialog
+      ref={ref}
+      aria-label={t.allCountries}
+      onClick={(e) => e.target === e.currentTarget && close()}
+      className="m-auto w-[min(560px,calc(100vw-32px))] rounded-xl bg-bg p-0 text-fg shadow-xl backdrop:bg-black/40"
+    >
+      <div className="flex items-center justify-between px-5 pt-5 pb-2">
+        <h2 className="font-serif text-[22px] font-bold">{t.allCountries}</h2>
+        <button type="button" onClick={close} aria-label={t.close} className="-mr-2 px-2 text-[22px] leading-none text-faint hover:text-fg">
+          ×
+        </button>
+      </div>
+      <ul className="grid max-h-[70vh] grid-cols-2 gap-x-6 overflow-y-auto px-5 pb-5 sm:grid-cols-3">
+        {list.map((c) => (
+          <li key={c.code}>
+            <Link
+              href={`/${locale}/country/${c.code.toLowerCase()}`}
+              onClick={close}
+              aria-current={c.code === active ? "page" : undefined}
+              className={`block border-b border-line py-3 text-[15px] hover:underline ${c.code === active ? "font-semibold" : ""}`}
+            >
+              {c.name[locale]}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </dialog>
   );
 }

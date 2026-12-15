@@ -27,7 +27,7 @@ export function RankChange({ item, locale }: { item: RankItem; locale: Locale })
   const up = item.change > 0;
   return (
     <span
-      className={up ? "text-red-600 dark:text-red-400" : "text-blue-600 dark:text-blue-400"}
+      className={up ? "text-red-600 dark:text-red-400" : "text-blue-600 dark:text-sky-300"}
       title={up ? t.rankUp(item.change) : t.rankDown(-item.change)}
     >
       {up ? "▲" : "▼"}

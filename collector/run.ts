@@ -12,6 +12,7 @@ import { SOURCES, type SourceId } from "../config/sources";
 import { sleep } from "./lib/http";
 import { joinCjkSpaces, toSlug } from "./normalize";
 import { mergeSameNameTopics, mergeSimilarTopics } from "./ai/merge";
+import { detachStrayKeywords } from "./ai/verify";
 import { cleanupOldData } from "./cleanup";
 import { fillTaglines } from "./ai/tagline";
 import { processPendingKeywords } from "./ai/process";
@@ -156,6 +157,13 @@ async function main() {
         console.log(`비슷한 이슈 합치기: ${m.merged}개 합침${m.model ? ` (${m.model})` : ""}`);
       } catch (e) {
         console.log(`비슷한 이슈 합치기 실패: ${e instanceof Error ? e.message : e}`);
+      }
+      // 순위에 보이는 이슈에 잘못 묶인 검색어 떼어 내기 (떼어 낸 것은 다음 수집 때 다시 분류)
+      try {
+        const v = await detachStrayKeywords(db);
+        console.log(`잘못 묶인 검색어: ${v.detached}개 떼어 냄${v.model ? ` (${v.model})` : ""}`);
+      } catch (e) {
+        console.log(`잘못 묶인 검색어 확인 실패: ${e instanceof Error ? e.message : e}`);
       }
     }
   }

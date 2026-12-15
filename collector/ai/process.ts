@@ -20,6 +20,7 @@ type Input = {
   videoDescription?: string; // 유튜브 영상 설명 앞부분
   encyclopedia?: string; // 위키백과 문서 첫 문단
   news: string[]; // 관련 뉴스 제목 (근거)
+  notTopic?: string; // 이 이슈에는 속하지 않는다고 확인된 이슈 이름 (잘못 묶여서 떼어 낸 경우)
 };
 
 type Output = {
@@ -38,18 +39,21 @@ For EACH input item return one object with:
 - "sensitive": true only for sexual/adult content, graphic gore, hate or extremist content, or self-harm. Ordinary news about crimes, wars or deaths is NOT sensitive.
 ${LOCALES.map((l) => `- "${l}": {"title": the topic name as written naturally in ${l === "ko" ? "Korean" : "English"} media, "summary": 1-2 sentences in ${l === "ko" ? "Korean" : "English"}}`).join("\n")}
 Rules for "ko.title": write it in Hangul. Transliterate foreign names the way Korean media do (e.g. "Deen Castronovo" → "딘 카스트로노보", "Lee Majors" → "리 메이저스"). Keep Latin letters only for names Korean media normally write in Latin (e.g. "UFC", "G20", "BTS", "iPhone"). For sports matches write "팀A vs 팀B" with "vs" (never "대" or "-"). For songs, albums, films and shows use the official Korean title if Korean media use one; if there is none and the original is in Latin letters, keep the original (e.g. "Just the Way You Are").
-Rules for "ko.summary": always end every sentence in the polite "~습니다/~입니다" style (never "~이다/~했다").
+For Japanese or Chinese titles, never guess how the characters are read: if the evidence gives an official romanization (e.g. a video title "春が灯り Kenshi Yonezu - Harugatomori"), transliterate from that reading ("하루가토모리"); if there is none, use the Korean media title or keep the original.
+Rules for all names ("topic", "ko.title", "en.title"): write full names, never codes or abbreviations from the search term. Expand them using the evidence (e.g. "sl-w vs au-w" → "Sri Lanka Women vs Australia Women", "스리랑카 여자 vs 호주 여자"). If the evidence cannot tell what a code means, keep the term as it is.
+Rules for "ko.summary": always end every sentence in the polite "~습니다/~입니다" style (never "~이다/~했다"). Spell the subject's name exactly as in "ko.title".
 Rules for "topic": one real-world subject per topic. An outage of several apps of one company is ONE topic (e.g. "Meta outage" covers Instagram, Facebook and WhatsApp being down); a plain app name searched during that outage belongs to that topic too.
 Everyday searches that people make in every country regardless of news (weather, lottery results, exchange rates, fuel prices, the time, translation, TV schedules, a site's login page) are NOT one shared world topic. Make such a topic specific to the place it is about, using seenIn and the term itself: e.g. "погода челябинск" → "Chelyabinsk weather", "loterías y apuestas" seen in ES → "Lottery results (Spain)". Reuse an existing topic for these ONLY if it is about the very same place. A named storm, heatwave or disaster IS a real event and may be shared across countries.
+If an item has "notTopic", it was checked and is NOT about that topic: never use that name for it.
 Evidence per item: "news" (recent headlines), "seenIn" (where it trends), "channel" and "videoDescription" (for videos), "encyclopedia" (Wikipedia intro: tells WHAT the subject is, not why it trends now).
-Rules for "summary": say what the subject is and why it is trending, using ONLY the given evidence. If the evidence does not explain why, describe only what the subject is, in neutral terms. Never invent events, dates or numbers. Mention a death, crime, accusation, injury or arrest ONLY if a given headline states it explicitly. Do not copy headlines word for word. Max ${AI.summaryMaxChars} characters.
+Rules for "summary": say what the subject is and why it is trending, using ONLY the given evidence. When a news headline tells why it is in the news now (a poll, a release, a match result, a statement...), that reason MUST be the main point; background facts like a birthplace come second or are left out. If the evidence does not explain why, describe only what the subject is, in neutral terms. Never invent events, dates or numbers. Mention a death, crime, accusation, injury or arrest ONLY if a given headline states it explicitly. Do not copy headlines word for word. Max ${AI.summaryMaxChars} characters.
 Return JSON: {"items":[...]} with exactly one object per input id.`;
 
 function chunk<T>(arr: T[], n: number): T[][] {
   return Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
 }
 
-async function buildInputs(db: SupabaseClient): Promise<Input[]> {
+async function buildInputs(db: SupabaseClient, only?: Set<number>): Promise<Input[]> {
   const snaps = await latestSnapshots(db);
   const rows = await latestShownItems(db, snaps);
 
@@ -61,7 +65,7 @@ async function buildInputs(db: SupabaseClient): Promise<Input[]> {
   const wikiPage = new Map<number, { project: string; article: string }>();
   const onlyVideo = new Map<number, boolean>(); // 유튜브에서만 뜬 키워드(영상 제목)인지
   for (const r of rows) {
-    if (r.keywords?.ai_status !== "pending") continue;
+    if (r.keywords?.ai_status !== "pending" || (only && !only.has(r.keyword_id))) continue;
     const snap = snaps.get(r.snapshot_id)!;
     best.set(r.keyword_id, Math.max(best.get(r.keyword_id) ?? 0, itemScore(snap.source_id, r.rank)));
     (seenIn.get(r.keyword_id) ?? seenIn.set(r.keyword_id, new Set()).get(r.keyword_id)!).add(`${snap.source_id} ${snap.scope}`);
@@ -166,8 +170,14 @@ function validate(out: Output, input: Input) {
   return { keywordId: input.id, topicSlug, topicName, category, sensitive: out.sensitive === true, locales };
 }
 
-export async function processPendingKeywords(db: SupabaseClient): Promise<{ done: number; failed: number; models?: string }> {
-  const inputs = await buildInputs(db);
+// only: 이 키워드만 처리, avoid: 키워드별로 다시 묶으면 안 되는 이슈 이름
+export async function processPendingKeywords(
+  db: SupabaseClient,
+  opts: { only?: number[]; avoid?: Map<number, string> } = {},
+): Promise<{ done: number; failed: number; models?: string }> {
+  const inputs = (await buildInputs(db, opts.only ? new Set(opts.only) : undefined)).map((it) =>
+    opts.avoid?.has(it.id) ? { ...it, notTopic: opts.avoid.get(it.id) } : it,
+  );
   if (!inputs.length) return { done: 0, failed: 0 };
 
   const { data: tp } = await db.from("topics").select("name").order("last_seen_at", { ascending: false }).limit(150);

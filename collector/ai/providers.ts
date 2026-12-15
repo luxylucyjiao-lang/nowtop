@@ -1,4 +1,4 @@
-// AI 호출: Gemini / Groq. 응답은 JSON 문자열. 키는 헤더로만 보낸다.
+// AI 호출: Gemini / Groq / OpenRouter / Cloudflare. 응답은 JSON 문자열. 키는 헤더로만 보낸다.
 // 일시적 오류(혼잡 503, 한도 429, 서버 5xx, 시간 초과)는 같은 모델로 잠시 후 다시 시도한다.
 import { AI_MODELS } from "../../config/ai";
 import { sleep } from "../lib/http";
@@ -40,7 +40,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
   } catch (e) {
     throw new AiError(`${label} 연결 실패: ${e instanceof Error ? e.message : e}`, true);
   }
-  const json = (await res.json().catch(() => ({}))) as Record<string, any>;
+  const json = (await res.json().catch(() => ({}))) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!res.ok) {
     const transient = res.status === 429 || res.status >= 500;
     throw new AiError(`${label} HTTP ${res.status}: ${json.error?.message ?? ""}`, transient);
@@ -66,40 +66,53 @@ async function callGemini(model: string, system: string, user: string): Promise<
   return text;
 }
 
-async function callGroq(model: string, system: string, user: string): Promise<string> {
-  const key = process.env.GROQ_API_KEY?.trim();
-  if (!key) throw new AiError("GROQ_API_KEY 가 설정되지 않음", false);
+// OpenAI 방식 API를 쓰는 서비스 (주소와 키 이름만 다르다)
+const OPENAI_COMPAT = {
+  groq: { name: "Groq", key: "GROQ_API_KEY", url: () => "https://api.groq.com/openai/v1/chat/completions" },
+  openrouter: { name: "OpenRouter", key: "OPENROUTER_API_KEY", url: () => "https://openrouter.ai/api/v1/chat/completions" },
+  cloudflare: {
+    name: "Cloudflare",
+    key: "CLOUDFLARE_API_TOKEN",
+    url: () => `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID?.trim()}/ai/v1/chat/completions`,
+  },
+} as const;
+type CompatProvider = keyof typeof OPENAI_COMPAT;
+
+// 키가 없는 서비스는 조용히 건너뛴다 (Cloudflare는 계정 ID도 필요)
+function hasKey(provider: ModelSpec["provider"]) {
+  if (provider === "gemini") return !!process.env.GEMINI_API_KEY?.trim();
+  if (provider === "cloudflare" && !process.env.CLOUDFLARE_ACCOUNT_ID?.trim()) return false;
+  return !!process.env[OPENAI_COMPAT[provider].key]?.trim();
+}
+
+async function callCompat(provider: CompatProvider, model: string, system: string, user: string): Promise<string> {
+  const p = OPENAI_COMPAT[provider];
+  const key = process.env[p.key]!.trim();
+  const label = `${p.name} ${model}`;
   const messages = [
     { role: "system", content: system },
     { role: "user", content: user },
   ];
+  const headers = { Authorization: `Bearer ${key}` };
+  // Cloudflare는 답변 길이 기본값이 256토큰이라 길게 잡아 준다 (안 그러면 빈 응답)
+  const extra = provider === "cloudflare" ? { max_tokens: 8192 } : {};
   let body;
   try {
-    body = await post(
-      "https://api.groq.com/openai/v1/chat/completions",
-      { Authorization: `Bearer ${key}` },
-      { model, temperature: 0.2, response_format: { type: "json_object" }, messages },
-      `Groq ${model}`,
-    );
+    body = await post(p.url(), headers, { model, temperature: 0.2, response_format: { type: "json_object" }, messages, ...extra }, label);
   } catch (e) {
-    // JSON 모드 검증 실패(400)면 JSON 모드 없이 한 번 더 받아서 JSON 부분만 꺼낸다
+    // JSON 모드를 못 쓰는 모델(400)이면 JSON 모드 없이 한 번 더 받아서 JSON 부분만 꺼낸다
     if (!(e instanceof AiError) || !/HTTP 400/.test(e.message)) throw e;
-    body = await post(
-      "https://api.groq.com/openai/v1/chat/completions",
-      { Authorization: `Bearer ${key}` },
-      { model, temperature: 0.2, messages },
-      `Groq ${model}`,
-    );
+    body = await post(p.url(), headers, { model, temperature: 0.2, messages, ...extra }, label);
   }
-  const text = body.choices?.[0]?.message?.content;
-  if (!text) throw new AiError(`Groq ${model}: 빈 응답`, true);
-  return extractJson(text);
+  const text = body.choices?.[0]?.message?.content ?? body.result?.response;
+  if (!text) throw new AiError(`${label}: 빈 응답`, true);
+  return extractJson(typeof text === "string" ? text : JSON.stringify(text));
 }
 
 async function callModel(spec: ModelSpec, system: string, user: string): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return spec.provider === "gemini" ? await callGemini(spec.model, system, user) : await callGroq(spec.model, system, user);
+      return spec.provider === "gemini" ? await callGemini(spec.model, system, user) : await callCompat(spec.provider, spec.model, system, user);
     } catch (e) {
       if (!(e instanceof AiError) || !e.transient || attempt >= RETRY_WAITS_MS.length) throw e;
       if (remaining() < RETRY_WAITS_MS[attempt] + 10_000) throw e; // 기다릴 시간이 없으면 다음 모델로
@@ -107,7 +120,6 @@ async function callModel(spec: ModelSpec, system: string, user: string): Promise
     }
   }
 }
-
 // 설정된 순서대로 시도. 성공한 모델 이름과 응답, 그 앞에서 실패한 모델들의 오류를 돌려준다.
 // untilMs: 이 시각(밀리초)이 지나면 더 시도하지 않는다 (기본: 지금부터 3분)
 export async function callJson(
@@ -117,7 +129,7 @@ export async function callJson(
 ): Promise<{ model: string; text: string; skipped: string[] }> {
   deadline = Math.min(untilMs ?? Infinity, Date.now() + CALL_BUDGET_MS);
   const errors: string[] = [];
-  for (const spec of AI_MODELS as readonly ModelSpec[]) {
+  for (const spec of (AI_MODELS as readonly ModelSpec[]).filter((s) => hasKey(s.provider))) {
     if (remaining() < 10_000) {
       errors.push("시간 초과");
       break;

@@ -1,7 +1,7 @@
 // 화면용 데이터 읽기 (공개 읽기 전용 키 사용). 결과는 캐시해 두고, 수집 후 "rankings" 태그로 새로 고친다.
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
-import { latestSnapshots, type Snap } from "@/collector/ranking";
+import { latestShownItems, latestSnapshots, type Snap } from "@/collector/ranking";
 import { SOURCE_IDS, SOURCES, type SourceId } from "@/config/sources";
 import { itemScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
@@ -136,6 +136,76 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
   });
   const cov = coverage(await latestSnapshots(client));
   return { computedAt, items, ...cov };
+}
+
+// 카테고리별 전 세계 순위: 모든 나라·플랫폼의 최근 목록에서 그 카테고리 이슈만 모아 점수 합산
+// (종합 100위 안에는 카테고리에 따라 몇 개뿐이라 목록 전체에서 다시 계산한다)
+export async function getCategoryRanking(category: string, locale: Locale, limit: number) {
+  "use cache";
+  cacheRankings();
+  const client = db();
+  const snaps = await latestSnapshots(client);
+  const rows = await latestShownItems(client, snaps);
+
+  type G = { score: number; scopes: Set<string>; sources: Set<SourceId>; keywordId: number; best: number; topicId: number | null };
+  const groups = new Map<string, G>();
+  for (const r of rows) {
+    if (r.keywords?.is_sensitive) continue;
+    const snap = snaps.get(r.snapshot_id)!;
+    const s = itemScore(snap.source_id, r.rank);
+    if (s <= 0) continue;
+    const topicId = r.keywords?.topic_id ?? null;
+    const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;
+    const g = groups.get(key) ?? { score: 0, scopes: new Set(), sources: new Set(), keywordId: r.keyword_id, best: 0, topicId };
+    g.score += s;
+    g.scopes.add(snap.scope);
+    g.sources.add(snap.source_id);
+    if (s > g.best) {
+      g.best = s;
+      g.keywordId = r.keyword_id;
+    }
+    groups.set(key, g);
+  }
+
+  // 이슈 단위 카테고리는 topics, 묶이지 않은 키워드는 keywords에서
+  const topicIds = [...new Set([...groups.values()].map((g) => g.topicId).filter((x): x is number => !!x))];
+  const topics = new Map<number, TopicRow>();
+  for (let i = 0; i < topicIds.length; i += 200) {
+    const { data } = await client
+      .from("topics")
+      .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
+      .in("id", topicIds.slice(i, i + 200));
+    for (const t of (data ?? []) as TopicRow[]) topics.set(t.id, t);
+  }
+  const loneIds = [...groups.values()].filter((g) => !g.topicId).map((g) => g.keywordId);
+  const keywords = new Map<number, KeywordRow>();
+  for (let i = 0; i < loneIds.length; i += 200) {
+    const { data } = await client.from("keywords").select("id, slug, text, category, topic_id").in("id", loneIds.slice(i, i + 200));
+    for (const k of (data ?? []) as KeywordRow[]) keywords.set(k.id, k);
+  }
+
+  const top = [...groups.values()]
+    .filter((g) => (g.topicId ? topics.get(g.topicId)?.category : keywords.get(g.keywordId)?.category) === category)
+    .sort((a, b) => b.score - a.score || b.scopes.size - a.scopes.size)
+    .slice(0, limit);
+
+  const items: RankItem[] = top.map((g, i) => {
+    const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
+    const k = keywords.get(g.keywordId);
+    const loc = localize(t, locale);
+    return {
+      rank: i + 1,
+      slug: t?.slug ?? k?.slug ?? "",
+      title: loc.title || k?.text || "",
+      summary: loc.summary,
+      tagline: loc.tagline,
+      category,
+      countryCount: g.scopes.size,
+      sourceCount: g.sources.size,
+    };
+  });
+  const collectedAt = [...snaps.values()].map((s) => s.collected_at).sort().at(-1) ?? null;
+  return { collectedAt, items };
 }
 
 // 최신 종합 순위 상위 이슈의 주소 (페이지 미리 만들기용)

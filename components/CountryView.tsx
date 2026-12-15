@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Chips } from "@/components/Chips";
 import { getRegion, sourcesFor } from "@/config/countries";
 import { LIMITS } from "@/config/limits";
 import { SOURCES, type SourceId } from "@/config/sources";
@@ -28,24 +28,7 @@ export async function CountryView({ code, locale, source }: { code: string; loca
         <h1 className="font-serif text-[28px] leading-[1.3] font-bold">{heading}</h1>
         {data.collectedAt && <p className="mt-2 text-xs text-faint">{formatTime(data.collectedAt, locale)}</p>}
       </section>
-      {platforms.length > 1 && (
-        <nav className="flex gap-2 overflow-x-auto px-5 pt-2 pb-3 text-[13px] whitespace-nowrap">
-          {tabs.map((tab) => (
-            <Link
-              key={tab.key}
-              href={tab.href}
-              aria-current={tab.key === active ? "page" : undefined}
-              className={
-                tab.key === active
-                  ? "rounded-full border border-fg px-3 py-1 text-fg"
-                  : "rounded-full border border-line px-3 py-1 text-muted hover:border-fg hover:text-fg"
-              }
-            >
-              {tab.label}
-            </Link>
-          ))}
-        </nav>
-      )}
+      {platforms.length > 1 && <Chips chips={tabs} active={active} label={t.platformNav} />}
       <RankList items={data.items} locale={locale} firstScreen={LIMITS.country} summaries={3} mode="country" />
     </>
   );

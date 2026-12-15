@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LIMITS, LOCALES } from "@/config/limits";
+import { CategoryChips } from "@/components/Chips";
 import { Highlights } from "@/components/Highlights";
 import { RankList } from "@/components/RankList";
 import { RegionTabs } from "@/components/RegionTabs";
@@ -43,6 +44,7 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
           <p className="mt-2 text-xs text-faint">{t.basis(formatTime(data.computedAt, locale), data.countries, data.sources)}</p>
         )}
       </section>
+      <CategoryChips locale={locale} active="all" />
       <RankList
         items={data.items.slice(0, LIMITS.globalMax)}
         locale={locale}

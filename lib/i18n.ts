@@ -40,6 +40,13 @@ const en = {
   rankDown: (n: number) => `down ${n}`,
   newEntry: "new",
   countrySourceHeading: (name: string, source: string) => `${source} trends in ${name}`,
+  categoryHeading: (name: string) => `Trending in ${name}`,
+  categorySub: "Worldwide, across all countries and platforms",
+  allCategories: "All",
+  categoryNav: "Categories",
+  platformNav: "Platforms",
+  metaCategory: (name: string, top: string[]) =>
+    `${name} topics the world is searching now: ${top.map((x, i) => `#${i + 1} ${x}`).join(", ")}. From 27 countries, updated every 90 minutes.`,
   metaHome: (top: string[]) =>
     `What the world is searching now: ${top.map((x, i) => `#${i + 1} ${x}`).join(", ")}. Google Trends, YouTube, Wikipedia and Baidu from 27 countries, updated every 90 minutes.`,
   metaCountry: (name: string, top: string[]) =>
@@ -79,6 +86,13 @@ const ko: typeof en = {
   rankDown: (n) => `${n}계단 하락`,
   newEntry: "새로 진입",
   countrySourceHeading: (name, source) => `${name} ${source} 인기`,
+  categoryHeading: (name) => `${name} 인기 검색어`,
+  categorySub: "전 세계 모든 나라·플랫폼 기준",
+  allCategories: "전체",
+  categoryNav: "카테고리",
+  platformNav: "플랫폼",
+  metaCategory: (name, top) =>
+    `지금 전 세계가 검색하는 ${name} 이슈: ${top.map((x, i) => `${i + 1}위 ${x}`).join(", ")}. 27개국 기준, 1시간 30분마다 갱신합니다.`,
   metaHome: (top) =>
     `지금 전 세계가 검색하는 것: ${top.map((x, i) => `${i + 1}위 ${x}`).join(", ")}. 27개국 구글 트렌드·유튜브·위키백과·바이두를 모아 1시간 30분마다 갱신합니다.`,
   metaCountry: (name, top) =>

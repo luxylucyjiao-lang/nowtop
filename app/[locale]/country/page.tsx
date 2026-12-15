@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { COUNTRIES } from "@/config/countries";
+import { REGIONS } from "@/config/countries";
 import { RegionTabs } from "@/components/RegionTabs";
 import { DICT, hasLocale } from "@/lib/i18n";
 
@@ -13,7 +13,7 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/country"
 export default async function CountriesPage({ params }: PageProps<"/[locale]/country">) {
   const { locale } = await params;
   if (!hasLocale(locale)) notFound();
-  const list = [...COUNTRIES].sort((a, b) => a.name[locale].localeCompare(b.name[locale], locale));
+  const list = [...REGIONS].sort((a, b) => a.name[locale].localeCompare(b.name[locale], locale));
   return (
     <>
       <RegionTabs locale={locale} active="all" />

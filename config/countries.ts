@@ -46,6 +46,18 @@ export const EXTRA_SCOPES = {
 
 export const COUNTRY_CODES = COUNTRIES.map((c) => c.code);
 
+// 화면에 보여주는 지역 = 구글·유튜브 수집 나라 + 별도 지역(중국)
+export type Region = { code: string; name: { en: string; ko: string } };
+export const REGIONS: Region[] = [
+  ...COUNTRIES.map(({ code, name }) => ({ code, name })),
+  ...Object.entries(EXTRA_SCOPES).map(([code, name]) => ({ code, name })),
+];
+export const REGION_CODES = REGIONS.map((r) => r.code);
+
+export function getRegion(code: string): Region | undefined {
+  return REGIONS.find((r) => r.code === code.toUpperCase());
+}
+
 export function getCountry(code: string): Country | undefined {
   return COUNTRIES.find((c) => c.code === code.toUpperCase());
 }

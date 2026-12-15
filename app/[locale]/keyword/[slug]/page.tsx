@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { locale as rootLocale } from "next/root-params";
 import { Suspense } from "react";
-import { getCountry } from "@/config/countries";
+import { getRegion } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
 import { SOURCES } from "@/config/sources";
 import { categoryName } from "@/components/RankList";
@@ -83,7 +83,7 @@ async function Detail({ params }: { params: Props["params"] }) {
             {shown.map((a) => (
               <li key={`${a.source}-${a.scope}`}>
                 <Link href={`/${locale}/country/${a.scope.toLowerCase()}`} className="hover:text-fg hover:underline">
-                  {t.rankIn(getCountry(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.rank)}
+                  {t.rankIn(getRegion(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.rank)}
                 </Link>
               </li>
             ))}

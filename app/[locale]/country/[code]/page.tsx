@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { locale as rootLocale } from "next/root-params";
 import { Suspense } from "react";
-import { COUNTRY_CODES, getCountry } from "@/config/countries";
+import { REGION_CODES, getRegion } from "@/config/countries";
 import { LIMITS, LOCALES } from "@/config/limits";
 import { RankList } from "@/components/RankList";
 import { RegionTabs } from "@/components/RegionTabs";
@@ -11,12 +11,12 @@ import { DICT, formatTime, hasLocale, type Locale } from "@/lib/i18n";
 type Props = PageProps<"/[locale]/country/[code]">;
 
 export function generateStaticParams() {
-  return COUNTRY_CODES.map((c) => ({ code: c.toLowerCase() }));
+  return REGION_CODES.map((c) => ({ code: c.toLowerCase() }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, code } = await params;
-  const c = getCountry(code.toUpperCase());
+  const c = getRegion(code);
   if (!c || !hasLocale(locale)) return { robots: { index: false } };
   const path = (l: string) => `/${l}/country/${code}`;
   return {
@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 async function Content({ params, locale }: { params: Props["params"]; locale: Locale }) {
   const { code } = await params;
   const t = DICT[locale];
-  const c = getCountry(code.toUpperCase());
+  const c = getRegion(code);
   if (!c) return <p className="px-5 py-10 text-muted">{t.noData}</p>;
   const data = await getCountryRanking(c.code, locale, LIMITS.country);
   return (

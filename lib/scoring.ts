@@ -2,8 +2,30 @@
 // 소스마다 목록 길이가 달라도 공평하도록, 소스의 표시 개수(show)를 기준 길이로 쓴다.
 import { SOURCES, type SourceId } from "../config/sources";
 
+// 목록 하나에서의 점수. 1위 쪽에 점수를 몰아준다 (제곱 곡선):
+// 10위까지 보는 목록이면 1위 1.0, 2위 0.81, 3위 0.64, 5위 0.36, 10위 0.01 (× 출처 가중치)
+// 그래서 한 나라의 1~2위 대형 이슈가 여러 나라 중간쯤에 늘 있는 키워드에 밀리지 않는다.
 export function itemScore(sourceId: SourceId, rank: number): number {
   const { show, weight } = SOURCES[sourceId];
   if (rank > show) return 0;
-  return (1 - (rank - 1) / show) * weight;
+  return Math.pow(1 - (rank - 1) / show, 2) * weight;
+}
+
+// 나라별 만점: 그 나라에 실제로 들어온 출처들의 가중치 합.
+// 종합 순위에서는 나라마다 이 값으로 나눠, 출처가 하나뿐인 나라(중국)와 셋인 나라가 똑같이 최대 1점이 되게 한다.
+export function scopeMaxScores(snaps: Iterable<{ scope: string; source_id: SourceId }>): Map<string, number> {
+  const seen = new Set<string>();
+  const max = new Map<string, number>();
+  for (const s of snaps) {
+    const key = `${s.scope}|${s.source_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    max.set(s.scope, (max.get(s.scope) ?? 0) + SOURCES[s.source_id].weight);
+  }
+  return max;
+}
+
+// 종합 순위용 점수 = 목록 점수 ÷ 그 나라 만점
+export function worldScore(sourceId: SourceId, rank: number, scope: string, max: Map<string, number>): number {
+  return itemScore(sourceId, rank) / (max.get(scope) || 1);
 }

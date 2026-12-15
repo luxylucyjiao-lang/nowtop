@@ -41,9 +41,20 @@ function Box({
 }
 
 // 첫 화면 아래: "새로 떠오른 것"(직전 갱신 이후 새로 진입), "가장 오래 머문 것"
-export function Highlights({ items, locale, asOf }: { items: RankItem[]; locale: Locale; asOf: string | null }) {
+export function Highlights({
+  items,
+  locale,
+  asOf,
+  firstScreen,
+}: {
+  items: RankItem[];
+  locale: Locale;
+  asOf: string | null;
+  firstScreen: number;
+}) {
   const t = DICT[locale];
-  const rising = items.filter((it) => it.change === "new").slice(0, MAX);
+  // 첫 화면에 이미 NEW로 보이는 것은 빼고, 그 아래에서 새로 들어온 것만
+  const rising = items.filter((it) => it.change === "new" && it.rank > firstScreen).slice(0, MAX);
   const longest = items
     .filter((it) => it.change !== "new" && (hoursOnList(it, asOf) ?? 0) >= LONGEST_MIN_HOURS)
     .sort((a, b) => a.since!.localeCompare(b.since!) || a.rank - b.rank)
@@ -54,7 +65,7 @@ export function Highlights({ items, locale, asOf }: { items: RankItem[]; locale:
       {rising.length > 0 && (
         <Box
           heading={t.risingHeading}
-          note={t.risingNote}
+          note={t.risingNote(firstScreen)}
           items={rising}
           locale={locale}
           right={(it) => (

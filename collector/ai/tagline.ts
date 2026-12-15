@@ -4,19 +4,23 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LOCALES } from "../../config/limits";
 import { latestShownItems, latestSnapshots } from "../ranking";
-import { mapLimit } from "./evidence";
+import { mapLimit, wikiIntro } from "./evidence";
 import { callJson } from "./providers";
 
-const BATCH = 40;
+const BATCH = 15; // 위키백과 첫 문단까지 넣으면 요청이 커서 작게 나눔
 const MAX_PER_RUN = 200;
 const TIME_BUDGET_MS = 2 * 60_000;
 const MAX_LEN = { ko: 18, en: 32 } as const;
 
 const SYSTEM = `You write a very short phrase shown next to a topic name on a trending-topics website.
-Input: topics with "id", "name" and "summary" per language, plus "evidence": the original search terms, video titles and news headlines (any language).
+Input: "today" (date), and topics with "id", "name" and "summary" per language, plus "evidence": the Wikipedia intro, original search terms, video titles and news headlines (any language).
 For each topic return {"id", ${LOCALES.map((l) => `"${l}"`).join(", ")}} where each value is a short noun phrase in that language.
-1) Prefer WHY it trends now, if the summary or evidence states it (e.g. "티저 예고편 공개", "8주년 이벤트 시작", "규모 5.8 지진 발생" / "Teaser trailer released").
-2) Otherwise say briefly WHO or WHAT it is, so a reader knows the subject (e.g. "'6백만 달러의 사나이' 주연 배우", "미국 프로농구 경기" / "Six Million Dollar Man star"). Never guess a reason (death, scandal, award) that the input does not state.
+1) Prefer WHY it trends now. Look hard for a recent event in the evidence first: news headlines, a death or birth date close to "today" in the Wikipedia intro, a release, match, election or announcement (e.g. "티저 예고편 공개", "8주년 이벤트 시작", "규모 5.8 지진 발생", "87세로 별세" / "Teaser trailer released", "Dies at 87"). Only state a death if the evidence gives the death date or says so.
+   A Wikipedia description like "[American actor (1939–2026)]" with the current year as the end year means the person died this year: write "별세" / "Dies". Add the age only if the input gives the full birth and death dates or states the age (e.g. "87세로 별세" / "Dies at 87"); with years only, write just "별세" / "Dies".
+2) Otherwise say briefly and SPECIFICALLY who or what it is, naming a famous work, role, team or place (e.g. "'6백만 달러의 사나이' 주연", "NBA 정규시즌 경기" / "Six Million Dollar Man star"). Avoid vague phrases like "미국의 배우" or "영화". Never guess a reason (death, scandal, award) that the input does not state.
+Never include the topic name or any part of it in the phrase (bad: "G20 정상회의 개최" for "G20" → good: "정상회의 개최").
+For a match ("A vs B"), never repeat the team names: give the result, competition or stage (e.g. "118-100 매직 승리", "NBA 정규시즌", "세리에 A 16라운드").
+When a person died, the death is the phrase (e.g. "87세로 별세" / "Dies at 87"), not their famous role.
 Korean: at most ${MAX_LEN.ko} characters, headline style without a sentence ending. English: at most ${MAX_LEN.en} characters.
 Do not repeat the topic name. Use ONLY facts in the input. Return "" only if the input says nothing useful.
 Return JSON {"items":[...]} with one object per input id.`;
@@ -33,6 +37,27 @@ async function evidenceFor(db: SupabaseClient, topicIds: number[]) {
     out.set(k.topic_id, list);
   }
   const kwIds = [...byKw.keys()];
+  // 위키백과에서 뜬 이슈는 문서 첫 문단도 근거로 (최근 사망일 같은 사실이 들어 있는 경우가 많다)
+  const wiki = new Map<number, { project: string; article: string }>();
+  for (let i = 0; i < kwIds.length; i += 200) {
+    const { data: items } = await db
+      .from("snapshot_items")
+      .select("keyword_id, raw_title, extra")
+      .in("keyword_id", kwIds.slice(i, i + 200))
+      .not("extra->>project", "is", null)
+      .order("snapshot_id", { ascending: false })
+      .limit(400);
+    for (const it of items ?? []) {
+      const t = byKw.get(it.keyword_id)!;
+      const project = (it.extra as { project?: unknown } | null)?.project;
+      if (!wiki.has(t) && typeof project === "string") wiki.set(t, { project, article: it.raw_title });
+    }
+  }
+  const wikiTopics = [...wiki.keys()];
+  const intros = await mapLimit(wikiTopics, 5, (t) => wikiIntro(wiki.get(t)!.project, wiki.get(t)!.article));
+  wikiTopics.forEach((t, i) => {
+    if (intros[i]) out.set(t, [`Wikipedia: ${intros[i]!.slice(0, 400)}`, ...(out.get(t) ?? [])]);
+  });
   for (let i = 0; i < kwIds.length; i += 200) {
     const { data: news } = await db
       .from("news_links")
@@ -98,7 +123,8 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
     }));
     let parsed: { items?: Record<string, unknown>[] } = {};
     try {
-      const res = await callJson(SYSTEM, JSON.stringify({ topics: input }), until);
+      const today = new Date().toISOString().slice(0, 10);
+      const res = await callJson(SYSTEM, JSON.stringify({ today, topics: input }), until);
       model = res.model;
       parsed = JSON.parse(res.text);
     } catch (e) {
@@ -113,7 +139,10 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
       for (const r of rows) {
         const max = MAX_LEN[r.locale as keyof typeof MAX_LEN] ?? 32;
         let v = typeof o[r.locale] === "string" ? (o[r.locale] as string).trim().replace(/[.。]$/, "") : "";
-        if (v.length > max + 6 || v === r.title) v = ""; // 너무 길거나 이름을 그대로 반복하면 버림
+        // 이름이 문구 안에 그대로 들어 있으면 빼고, 남는 게 너무 짧으면 버림
+        if (v.includes(r.title)) v = v.replace(r.title, "").replace(/^[\s·:,-]+|[\s·:,-]+$/g, "");
+        v = v.replace(/ 대 /g, " vs ");
+        if (v.length > max + 6 || v.length < 3) v = "";
         updates.push({ id, locale: r.locale, tagline: v });
       }
     }

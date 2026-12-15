@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIMITS } from "../config/limits";
 import { SOURCES, type SourceId } from "../config/sources";
-import { itemScore } from "../lib/scoring";
+import { scopeMaxScores, worldScore } from "../lib/scoring";
 
 export type Snap = { id: number; source_id: SourceId; scope: string; collected_at: string };
 export type LatestItem = {
@@ -73,10 +73,11 @@ export async function computeGlobalRanking(db: SupabaseClient): Promise<number> 
 
   type Agg = { score: number; scopes: Set<string>; sources: Set<string>; topicId: number | null; best: { kw: number; s: number } };
   const agg = new Map<string, Agg>();
+  const max = scopeMaxScores(snaps.values());
   for (const r of rows) {
     if (r.keywords?.is_sensitive) continue;
     const snap = snaps.get(r.snapshot_id)!;
-    const s = itemScore(snap.source_id, r.rank);
+    const s = worldScore(snap.source_id, r.rank, snap.scope, max);
     if (s <= 0) continue;
     const topicId = r.keywords?.topic_id ?? null;
     const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;
@@ -97,7 +98,7 @@ export async function computeGlobalRanking(db: SupabaseClient): Promise<number> 
       rank: i + 1,
       keyword_id: a.best.kw, // 이슈 안에서 점수가 가장 높은 대표 키워드
       topic_id: a.topicId,
-      score: Math.round(a.score * 1000) / 1000,
+      score: Math.round(a.score * 10000) / 10000,
       country_count: a.scopes.size,
       source_count: a.sources.size,
     }));

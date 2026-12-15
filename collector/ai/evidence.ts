@@ -12,11 +12,14 @@ function wikiUserAgent(): string {
 // 예: project "ko.wikipedia", article "박진영_(1994년)" → 첫 문단 300자
 export async function wikiIntro(project: string, article: string): Promise<string | null> {
   try {
-    const res = await fetchJson<{ extract?: string }>(
+    const res = await fetchJson<{ extract?: string; description?: string }>(
       `https://${project}.org/api/rest_v1/page/summary/${encodeURIComponent(article)}`,
       { headers: { "User-Agent": wikiUserAgent() }, timeoutMs: 10_000, retries: 0 },
     );
-    return res.extract?.replace(/\s+/g, " ").trim().slice(0, 300) || null;
+    // 짧은 설명(예: "American actor (1939–2026)")에는 생몰년이 들어 있어 "왜 지금"의 단서가 된다
+    const desc = res.description?.trim();
+    const text = res.extract?.replace(/\s+/g, " ").trim().slice(0, 300);
+    return [desc && `[${desc}]`, text].filter(Boolean).join(" ") || null;
   } catch {
     return null;
   }

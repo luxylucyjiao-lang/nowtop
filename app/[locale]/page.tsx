@@ -60,7 +60,7 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
         mode="world"
         asOf={data.computedAt}
       />
-      <Highlights items={data.items} locale={locale} asOf={data.computedAt} />
+      <Highlights items={data.items} locale={locale} asOf={data.computedAt} firstScreen={LIMITS.globalFirstScreen} />
     </>
   );
 }

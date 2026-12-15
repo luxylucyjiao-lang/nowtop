@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
 import { latestShownItems, latestSnapshots, type Snap } from "@/collector/ranking";
 import { SOURCE_IDS, SOURCES, type SourceId } from "@/config/sources";
-import { itemScore } from "@/lib/scoring";
+import { itemScore, scopeMaxScores, worldScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
 
 function db() {
@@ -42,18 +42,35 @@ export type RankItem = {
 
 export type TopAppearance = { scope: string; source: SourceId; rank: number };
 
-// 이슈별 대표 출처: 가장 높은 점수를 준 나라·플랫폼 목록과 그 순위
+// 대표 출처를 고를 때, 목록 점수가 비슷하면(가장 높은 점수의 75% 이상) 큰 시장을 먼저 보여준다
+// (검색 이용자 수가 많은 순으로 대략 정함. 목록에 없는 곳은 맨 뒤)
+const MARKET_ORDER = ["US", "IN", "CN", "JP", "BR", "ID", "DE", "GB", "MX", "FR", "RU", "KR", "TR", "IT", "ES", "PH", "VN", "TH", "CA", "PL", "AR", "AU", "NG", "ZA", "NL", "TW", "HK", "SG"];
+const SIMILAR = 0.75;
+const marketRank = (scope: string) => {
+  const i = MARKET_ORDER.indexOf(scope);
+  return i < 0 ? MARKET_ORDER.length : i;
+};
+
+// 이슈별 대표 출처: 순위 점수가 가장 높은 나라·플랫폼 목록과 그 순위
 function topAppearances(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeof latestShownItems>>) {
-  const best = new Map<string, TopAppearance & { s: number }>();
+  const all = new Map<string, (TopAppearance & { s: number })[]>();
   for (const r of rows) {
     const snap = snaps.get(r.snapshot_id);
     if (!snap) continue;
     const s = itemScore(snap.source_id, r.rank);
     if (s <= 0) continue;
     const key = r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`;
-    const cur = best.get(key);
-    if (!cur || s > cur.s || (s === cur.s && r.rank < cur.rank))
-      best.set(key, { scope: snap.scope, source: snap.source_id, rank: r.rank, s });
+    const list = all.get(key) ?? [];
+    list.push({ scope: snap.scope, source: snap.source_id, rank: r.rank, s });
+    all.set(key, list);
+  }
+  const best = new Map<string, TopAppearance & { s: number }>();
+  for (const [key, list] of all) {
+    const top = Math.max(...list.map((a) => a.s));
+    const pick = list
+      .filter((a) => a.s >= top * SIMILAR)
+      .sort((a, b) => marketRank(a.scope) - marketRank(b.scope) || b.s - a.s || a.rank - b.rank)[0];
+    best.set(key, pick);
   }
   return best;
 }
@@ -176,10 +193,11 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
 
   type G = { score: number; scopes: Set<string>; sources: Set<SourceId>; keywordId: number; best: number; topicId: number | null };
   const groups = new Map<string, G>();
+  const max = scopeMaxScores(snaps.values());
   for (const r of rows) {
     if (r.keywords?.is_sensitive) continue;
     const snap = snaps.get(r.snapshot_id)!;
-    const s = itemScore(snap.source_id, r.rank);
+    const s = worldScore(snap.source_id, r.rank, snap.scope, max);
     if (s <= 0) continue;
     const topicId = r.keywords?.topic_id ?? null;
     const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;

@@ -9,6 +9,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LOCALES } from "@/config/limits";
 import { Header } from "@/components/Header";
+import { NavTracker } from "@/components/BackNav";
 import { DICT, hasLocale, SITE_NAME } from "@/lib/i18n";
 import "../globals.css";
 
@@ -33,6 +34,7 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[lo
     <html lang={locale} className="antialiased">
       <body className="min-h-dvh">
         <div className="mx-auto max-w-[680px]">
+          <NavTracker />
           <Header locale={locale} />
           <main>{children}</main>
           <footer className="px-5 py-10 text-xs leading-relaxed text-faint">

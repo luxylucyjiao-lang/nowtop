@@ -10,6 +10,7 @@ import { getTopSlugs, getTopicDetail } from "@/lib/data";
 
 const PRERENDER_TOP = 100;
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
+import { BackLink } from "@/components/BackNav";
 
 type Props = PageProps<"/[locale]/keyword/[slug]">;
 
@@ -117,9 +118,7 @@ export default async function KeywordPage({ params }: Props) {
   return (
     <>
       <div className="px-5 pt-3 text-[13px] text-faint">
-        <Link href={`/${locale}`} className="hover:text-fg">
-          ← {DICT[locale].backToWorld}
-        </Link>
+        <BackLink locale={locale} fallbackLabel={DICT[locale].backToWorld} />
       </div>
       <Suspense fallback={<div className="h-64" />}>
         <Detail params={params} />

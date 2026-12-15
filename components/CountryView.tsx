@@ -5,6 +5,7 @@ import { SOURCES, type SourceId } from "@/config/sources";
 import { RankList } from "@/components/RankList";
 import { RegionTabs } from "@/components/RegionTabs";
 import { getCountryRanking } from "@/lib/data";
+import { ListMark } from "@/components/BackNav";
 import { DICT, formatTime, type Locale } from "@/lib/i18n";
 
 // 나라 페이지 주소: /ko/country/kr (종합), /ko/country/kr/youtube (플랫폼),
@@ -51,6 +52,7 @@ export async function CountryView({
     <>
       <RegionTabs locale={locale} active={c.code} />
       <section className="px-5 pt-7 pb-2">
+        <ListMark label={countryHeading(locale, c.code, source, category)} />
         <h1 className="font-serif text-[28px] leading-[1.3] font-bold">{countryHeading(locale, c.code, source, category)}</h1>
         {data.collectedAt && <p className="mt-2 text-xs text-faint">{formatTime(data.collectedAt, locale)}</p>}
       </section>

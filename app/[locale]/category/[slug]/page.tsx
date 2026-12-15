@@ -7,6 +7,7 @@ import { RankList } from "@/components/RankList";
 import { RegionTabs } from "@/components/RegionTabs";
 import { LIMITS, LOCALES } from "@/config/limits";
 import { getCategoryRanking } from "@/lib/data";
+import { ListMark } from "@/components/BackNav";
 import { DICT, formatTime, hasLocale, type Locale } from "@/lib/i18n";
 
 // 카테고리별 전 세계 순위: /ko/category/sports
@@ -42,6 +43,7 @@ async function Content({ params, locale }: { params: Props["params"]; locale: Lo
   return (
     <>
       <section className="px-5 pt-7 pb-2">
+        <ListMark label={t.categoryHeading(c.name[locale])} />
         <h1 className="font-serif text-[28px] leading-[1.3] font-bold">{t.categoryHeading(c.name[locale])}</h1>
         <p className="mt-2 text-xs text-faint">
           {t.categorySub}

@@ -1,10 +1,10 @@
 // 오래된 기록 정리 (무료 저장 공간 500MB 안에서 운영하기 위해)
-//  - 최근 7일: 1시간 단위 기록을 모두 보관 (순위 변화·유지 시간 계산용)
-//  - 7일 이후: 소스·지역마다 6시간 칸(0~5시, 6~11시 …)당 가장 이른 목록 1개만 남김 (날짜별 기록용)
+//  - 최근 8일: 1시간 단위 기록을 모두 보관 (순위 변화·유지 시간 계산, D안의 "오늘 vs 지난 7일 평균" 비교용)
+//  - 8일 이후: 소스·지역마다 6시간 칸(0~5시, 6~11시 …)당 가장 이른 목록 1개만 남김 (날짜별 기록용)
 //  - 종합 순위도 같은 규칙. 수집 기록(collection_runs)은 30일 지나면 삭제
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-const KEEP_ALL_DAYS = 7;
+const KEEP_ALL_DAYS = 8;
 const RUN_LOG_DAYS = 30;
 const PAGE = 1000;
 
@@ -20,7 +20,7 @@ async function deleteIds(db: SupabaseClient, table: string, column: string, valu
 export async function cleanupOldData(db: SupabaseClient): Promise<{ snapshots: number; rankings: number; runs: number }> {
   const cutoff = new Date(Date.now() - KEEP_ALL_DAYS * 86400e3).toISOString();
 
-  // 1) 목록: 7일 넘은 것 중 6시간 칸마다 첫 목록만 남김 (항목은 연결 삭제로 함께 지워짐)
+  // 1) 목록: 8일 넘은 것 중 6시간 칸마다 첫 목록만 남김 (항목은 연결 삭제로 함께 지워짐)
   const old: { id: number; source_id: string; scope: string; collected_at: string }[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db

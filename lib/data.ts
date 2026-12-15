@@ -32,7 +32,7 @@ export type RankItem = {
   countryCount: number;
   sourceCount: number;
   sources?: SourceId[];
-  original?: string;
+  original?: string; // 원래 검색어 (제목과 다를 때만)
   // 종합 순위 기록에서 계산 (기록이 2회 이상 있을 때만)
   change?: number | "new"; // 직전 계산 대비 오른 칸 수 (+ 상승, − 하락), 직전에 없었으면 "new"
   bestRank?: number; // 이번에 순위에 머문 동안의 최고 순위
@@ -124,6 +124,15 @@ function withHistory(key: string, rank: number, h: Awaited<ReturnType<typeof ran
   return { change: prev === undefined ? ("new" as const) : prev - rank, bestRank: best, since: h.times[i] };
 }
 
+// 세계·카테고리 목록의 원래 검색어: 제목과 다르고, 긴 영상 제목이 아닐 때만 (짧은 검색어·곡명 등)
+const ORIGINAL_MAX = 40;
+function originalTerm(text: string | undefined, title: string) {
+  if (!text) return undefined;
+  const t = text.replace(/_/g, " ").trim();
+  if (t.length > ORIGINAL_MAX || t.toLowerCase() === title.toLowerCase()) return undefined;
+  return t;
+}
+
 function localize(t: TopicRow | null, locale: Locale) {
   const l = t?.topic_localizations?.find((x) => x.locale === locale) ?? t?.topic_localizations?.find((x) => x.locale === "en");
   return { title: l?.title ?? t?.name ?? "", summary: l?.summary ?? null, tagline: l?.tagline || null };
@@ -165,11 +174,13 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
     const t = r.topics as unknown as TopicRow | null;
     const k = r.keywords as unknown as KeywordRow | null;
     const loc = localize(t, locale);
+    const title = loc.title || k?.text || "";
     return {
       top: plainTop(tops.get(r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`)),
       rank: r.rank,
       slug: t?.slug ?? k?.slug ?? "",
-      title: loc.title || k?.text || "",
+      title,
+      original: originalTerm(k?.text, title),
       summary: loc.summary,
       tagline: loc.tagline,
       category: t?.category ?? k?.category ?? null,
@@ -234,16 +245,24 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
     .sort((a, b) => b.score - a.score || b.scopes.size - a.scopes.size)
     .slice(0, limit);
   const tops = topAppearances(snaps, rows);
+  // 이슈로 묶인 것도 대표 검색어(원래 검색어 표시용)를 읽어 둔다
+  const missing = top.map((g) => g.keywordId).filter((id) => !keywords.has(id));
+  if (missing.length) {
+    const { data } = await client.from("keywords").select("id, slug, text, category, topic_id").in("id", missing);
+    for (const k of (data ?? []) as KeywordRow[]) keywords.set(k.id, k);
+  }
 
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
     const k = keywords.get(g.keywordId);
     const loc = localize(t, locale);
+    const title = loc.title || k?.text || "";
     return {
       top: plainTop(tops.get(g.topicId ? `t${g.topicId}` : `k${g.keywordId}`)),
       rank: i + 1,
       slug: t?.slug ?? k?.slug ?? "",
-      title: loc.title || k?.text || "",
+      title,
+      original: originalTerm(k?.text, title),
       summary: loc.summary,
       tagline: loc.tagline,
       category,

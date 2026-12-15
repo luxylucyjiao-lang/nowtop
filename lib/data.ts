@@ -480,10 +480,15 @@ export async function getTopicDetail(slug: string, locale: Locale) {
     if (!topic) keywords = [k as KeywordRow];
   }
   if (topic) {
-    const { data: ks } = await client.from("keywords").select("id, slug, text, category, topic_id").eq("topic_id", topic.id).limit(200);
+    const { data: ks } = await client
+      .from("keywords")
+      .select("id, slug, text, category, topic_id, is_sensitive")
+      .eq("topic_id", topic.id)
+      .limit(200);
     keywords = (ks ?? []) as KeywordRow[];
   }
-  const ids = keywords.map((k) => k.id);
+  // "검색된 곳"에는 목록에서 실제로 보이는 검색어만 (민감 표시로 목록에서 숨긴 검색어의 순위는 빼야 눌렀을 때 순위가 맞는다)
+  const ids = keywords.filter((k) => !(k as KeywordRow & { is_sensitive?: boolean }).is_sensitive).map((k) => k.id);
 
   const snaps = await latestSnapshots(client);
   const appearances: Appearance[] = [];

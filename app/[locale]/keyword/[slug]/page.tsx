@@ -2,7 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { locale as rootLocale } from "next/root-params";
 import { Suspense } from "react";
-import { getRegion } from "@/config/countries";
+import { getRegion, sourcesFor } from "@/config/countries";
+
+// "○○ 위키백과 1위"를 누르면 그 나라의 위키백과 순위 탭으로 바로 간다 (종합 탭은 순위가 달라 헷갈림).
+// 출처가 하나뿐인 나라는 플랫폼 탭이 없으므로 나라 페이지로
+function sourceHref(locale: string, scope: string, source: string) {
+  const base = `/${locale}/country/${scope.toLowerCase()}`;
+  const list = sourcesFor(scope) as string[];
+  return list.length > 1 && list.includes(source) ? `${base}/${source}` : base;
+}
 import { LOCALES } from "@/config/limits";
 import { SOURCES } from "@/config/sources";
 import { categoryName } from "@/components/RankList";
@@ -94,7 +102,7 @@ async function Detail({ params }: { params: Props["params"] }) {
           <ul className="mt-2 text-[15px] leading-[2] text-muted">
             {shown.map((a) => (
               <li key={`${a.source}-${a.scope}`}>
-                <Link href={`/${locale}/country/${a.scope.toLowerCase()}`} className="hover:text-fg hover:underline">
+                <Link href={sourceHref(locale, a.scope, a.source)} className="hover:text-fg hover:underline">
                   {t.rankIn(getRegion(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.rank)}
                 </Link>
               </li>

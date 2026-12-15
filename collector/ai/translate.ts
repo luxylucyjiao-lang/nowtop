@@ -65,11 +65,12 @@ export async function translateTopics(db: SupabaseClient): Promise<{ done: numbe
 
   // 이슈마다 있는 번역과 영어 원문 모으기
   const rows = new Map<number, Map<string, Row>>();
-  for (let i = 0; i < ids.length; i += 200) {
+  // 이슈 하나에 언어가 9줄까지 있어 한 번에 100개씩 (DB가 한 번에 1000줄까지만 돌려주므로)
+  for (let i = 0; i < ids.length; i += 100) {
     const { data, error } = await db
       .from("topic_localizations")
       .select("topic_id, locale, title, summary, tagline")
-      .in("topic_id", ids.slice(i, i + 200));
+      .in("topic_id", ids.slice(i, i + 100));
     if (error) throw new Error(`번역 대상 조회 실패: ${error.message}`);
     for (const r of (data ?? []) as Row[]) {
       const m = rows.get(r.topic_id) ?? new Map<string, Row>();

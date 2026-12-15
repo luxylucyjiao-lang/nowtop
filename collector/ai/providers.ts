@@ -5,8 +5,10 @@ import { sleep } from "../lib/http";
 
 type ModelSpec = (typeof AI_MODELS)[number];
 
+// transient: 잠깐의 문제라 다음 모델로 넘어가도 됨 / retry: 같은 모델로 잠시 후 다시 해 볼 만함
+// (한도 초과 429는 기다려도 잘 안 풀려서 다시 하지 않고 바로 다음 모델로 넘어간다)
 class AiError extends Error {
-  constructor(message: string, public transient: boolean) {
+  constructor(message: string, public transient: boolean, public retry = transient) {
     super(message.slice(0, 300));
   }
 }
@@ -114,7 +116,7 @@ async function callModel(spec: ModelSpec, system: string, user: string): Promise
     try {
       return spec.provider === "gemini" ? await callGemini(spec.model, system, user) : await callCompat(spec.provider, spec.model, system, user);
     } catch (e) {
-      if (!(e instanceof AiError) || !e.transient || attempt >= RETRY_WAITS_MS.length) throw e;
+      if (!(e instanceof AiError) || !e.retry || attempt >= RETRY_WAITS_MS.length) throw e;
       if (remaining() < RETRY_WAITS_MS[attempt] + 10_000) throw e; // 기다릴 시간이 없으면 다음 모델로
       await sleep(RETRY_WAITS_MS[attempt]);
     }

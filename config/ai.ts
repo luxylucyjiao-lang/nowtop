@@ -1,15 +1,24 @@
 // AI 설정. 위에서부터 차례로 시도하고, 실패하면 다음 모델로 넘어간다 (모두 무료 등급, 요금 없음).
-// 모델 이름은 2026-12-14 기준으로 실제 응답을 확인한 것. 서비스가 모델을 바꾸면 여기만 고치면 된다.
-
+// 서비스가 모델을 바꾸거나 없애면 여기만 고치면 된다.
+// 모델마다 무료 한도가 따로라 여러 개를 줄 세워 둔다. 품질이 좋은 순서 + 같은 서비스끼리 묶음.
+// 2026-12-15 실제 응답 확인. 한도에 걸리면(429) 기다리지 않고 바로 다음 모델로 넘어간다.
 export const AI_MODELS = [
   { provider: "gemini", model: "gemini-3.5-flash-lite" },
   { provider: "gemini", model: "gemini-flash-lite-latest" },
+  { provider: "gemini", model: "gemini-3.1-flash-lite" },
+  { provider: "gemini", model: "gemini-3.5-flash" },
+  { provider: "gemini", model: "gemini-3-flash-preview" },
   { provider: "groq", model: "openai/gpt-oss-120b" },
   { provider: "groq", model: "qwen/qwen3.8-27b" },
-  // 아래는 예비: OpenRouter 무료(하루 50번 공유), Cloudflare Workers AI 무료(하루 1만 뉴런). 키가 없으면 건너뜀
+  { provider: "groq", model: "openai/gpt-oss-20b" },
+  // 아래는 예비: OpenRouter 무료(모든 무료 모델 합쳐 하루 50번), Cloudflare Workers AI 무료(하루 1만 뉴런). 키가 없으면 건너뜀
   { provider: "openrouter", model: "openrouter/free" }, // 그때 쓸 수 있는 무료 모델을 OpenRouter가 골라 줌
+  { provider: "openrouter", model: "nvidia/nemotron-3-ultra-550b-a55b:free" },
+  { provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free" },
   { provider: "cloudflare", model: "@cf/openai/gpt-oss-120b" },
+  { provider: "cloudflare", model: "@cf/mistralai/mistral-small-3.1-24b-instruct" },
   { provider: "cloudflare", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { provider: "cloudflare", model: "@cf/google/gemma-4-26b-a4b-it" }, // 느림 (30초 이상), 맨 마지막
 ] as const;
 
 export const AI = {

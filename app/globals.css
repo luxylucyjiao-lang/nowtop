@@ -28,7 +28,7 @@
   --color-faint: var(--faint);
   --color-line: var(--line);
   --color-link: var(--link);
-  --font-sans: var(--font-pretendard), system-ui, sans-serif;
+  --font-sans: "Pretendard Variable", system-ui, sans-serif;
   --font-serif: "Noto Serif KR", Georgia, serif;
 }
 

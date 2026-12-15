@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
-// 이슈 이름·제목용 명조체 (Noto Serif KR, SIL 오픈 폰트 라이선스). 우리 사이트에서 직접 제공
-// 글자 범위별로 나뉘어 있어서 화면에 쓰인 글자 묶음만 내려받는다
+// 글꼴은 모두 우리 사이트에서 직접 제공하고, 글자 범위별로 나뉜 파일 중 화면에 쓰인 글자 묶음만 내려받는다
+// 본문·메뉴용 고딕체 (Pretendard, SIL 오픈 폰트 라이선스). 통째 파일(2MB) 대신 나눈 파일 사용
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+// 이슈 이름·제목용 명조체 (Noto Serif KR, SIL 오픈 폰트 라이선스)
 import "@fontsource/noto-serif-kr/700.css";
 import "@fontsource/noto-serif-kr/900.css";
 import { notFound } from "next/navigation";
@@ -9,14 +10,6 @@ import { LOCALES } from "@/config/limits";
 import { Header } from "@/components/Header";
 import { DICT, hasLocale, SITE_NAME } from "@/lib/i18n";
 import "../globals.css";
-
-// 본문·메뉴용 고딕체 (Pretendard, SIL 오픈 폰트 라이선스)
-const sans = localFont({
-  src: "../fonts/PretendardVariable.woff2",
-  variable: "--font-pretendard",
-  weight: "45 920",
-  display: "swap",
-});
 
 export function generateStaticParams() {
   return LOCALES.map((locale) => ({ locale }));
@@ -36,7 +29,7 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[lo
   const { locale } = await params;
   if (!hasLocale(locale)) notFound();
   return (
-    <html lang={locale} className={`${sans.variable} antialiased`}>
+    <html lang={locale} className="antialiased">
       <body className="min-h-dvh">
         <div className="mx-auto max-w-[680px]">
           <Header locale={locale} />

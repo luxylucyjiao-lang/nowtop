@@ -138,6 +138,27 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
   return { computedAt, items, ...cov };
 }
 
+// 최신 종합 순위 상위 이슈의 주소 (페이지 미리 만들기용)
+export async function getTopSlugs(limit: number): Promise<string[]> {
+  "use cache";
+  cacheRankings();
+  const client = db();
+  const { data: last } = await client.from("global_rankings").select("computed_at").order("computed_at", { ascending: false }).limit(1);
+  if (!last?.[0]) return [];
+  const { data } = await client
+    .from("global_rankings")
+    .select("topics(slug), keywords(slug)")
+    .eq("computed_at", last[0].computed_at)
+    .order("rank")
+    .limit(limit);
+  const slugs = (data ?? []).map((r) => {
+    const t = r.topics as unknown as { slug: string } | null;
+    const k = r.keywords as unknown as { slug: string } | null;
+    return t?.slug ?? k?.slug ?? "";
+  });
+  return [...new Set(slugs.filter(Boolean))];
+}
+
 // 나라별 순위: 그 나라의 최근 목록들을 이슈 단위로 합산
 // source를 주면 그 플랫폼 목록만 사용한다
 export async function getCountryRanking(code: string, locale: Locale, limit: number, source?: SourceId) {

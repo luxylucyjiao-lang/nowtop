@@ -6,7 +6,9 @@ import { getRegion } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
 import { SOURCES } from "@/config/sources";
 import { categoryName } from "@/components/RankList";
-import { getTopicDetail } from "@/lib/data";
+import { getTopSlugs, getTopicDetail } from "@/lib/data";
+
+const PRERENDER_TOP = 100;
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 
 type Props = PageProps<"/[locale]/keyword/[slug]">;
@@ -17,6 +19,11 @@ function decode(s: string) {
   } catch {
     return s;
   }
+}
+
+// 배포할 때 지금 종합 순위 상위 이슈 페이지를 미리 만들어 둔다 (나머지는 처음 열 때 만들고 저장)
+export async function generateStaticParams() {
+  return (await getTopSlugs(PRERENDER_TOP)).map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

@@ -392,7 +392,9 @@ export async function getCountryRanking(
   const available = [...new Set(all.map(([, s]) => s.source_id))].sort(
     (a, b) => SOURCE_IDS.indexOf(a) - SOURCE_IDS.indexOf(b),
   );
-  const snaps = new Map(source ? all.filter(([, s]) => s.source_id === source) : all);
+  // 유튜브 탭에는 유튜브 음악 차트도 함께 (유튜브 음악은 따로 탭이 없고 유튜브 안의 음악 카테고리)
+  const inSource = (id: SourceId) => id === source || (source === "youtube" && id === "youtube-music");
+  const snaps = new Map(source ? all.filter(([, s]) => inSource(s.source_id)) : all);
   if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available, categories: [] as string[] };
 
   const { data, error } = await client

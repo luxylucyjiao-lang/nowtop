@@ -65,6 +65,12 @@ export function getRegion(code: string): Region | undefined {
 export const WIKI_UNAVAILABLE = ["HK", "VN", "TR", "NG"]; // NG: 국가별 결과가 늘 0건 (2026-12-16 확인)
 
 // 그 지역을 수집하는 플랫폼 (나라별 페이지의 플랫폼 탭)
+// 화면의 포털 탭: 유튜브 음악은 포털이 아니라 유튜브 안의 "음악" 카테고리로 보여 준다
+// (유튜브 탭에 유튜브 음악 차트가 함께 들어가고, 그 곡들은 음악 카테고리)
+export function portalsFor(code: string) {
+  return sourcesFor(code).filter((s) => s !== "youtube-music");
+}
+
 export function sourcesFor(code: string): ("google-trends" | "youtube" | "youtube-music" | "wikipedia" | "baidu")[] {
   const c = code.toUpperCase();
   if (c in EXTRA_SCOPES) return ["baidu"];

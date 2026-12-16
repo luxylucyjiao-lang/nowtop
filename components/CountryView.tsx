@@ -1,5 +1,5 @@
 import { CategoryChips, Chips, findCategory } from "@/components/Chips";
-import { getRegion, sourcesFor } from "@/config/countries";
+import { getRegion, portalsFor } from "@/config/countries";
 import { LIMITS } from "@/config/limits";
 import { SOURCES, type SourceId } from "@/config/sources";
 import { RankList } from "@/components/RankList";
@@ -38,7 +38,7 @@ export async function CountryView({
   const c = getRegion(code);
   if (!c) return <p className="px-5 py-10 text-muted">{t.noData}</p>;
   const data = await getCountryRanking(c.code, locale, LIMITS.country, source, category);
-  const platforms = sourcesFor(c.code);
+  const platforms = portalsFor(c.code);
   const tabs = [
     { key: "all", label: t.allSources, href: countryPath(locale, c.code, undefined, category) },
     ...platforms.map((s) => ({ key: s, label: SOURCES[s].name[locale], href: countryPath(locale, c.code, s, category) })),

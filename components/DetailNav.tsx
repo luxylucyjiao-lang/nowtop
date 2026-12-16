@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { CategoryChips, Chips } from "@/components/Chips";
 import { RegionTabs } from "@/components/RegionTabs";
-import { getRegion, sourcesFor } from "@/config/countries";
+import { getRegion, portalsFor } from "@/config/countries";
 import { SOURCES, type SourceId } from "@/config/sources";
 import { DICT, type Locale } from "@/lib/i18n";
 import { countryPath, parseListPath } from "@/lib/paths";
@@ -31,7 +31,7 @@ export function DetailNav({ locale, quick }: { locale: Locale; quick: string[] }
       </>
     );
   }
-  const platforms = sourcesFor(country);
+  const platforms = portalsFor(country);
   const source = platforms.find((s) => s === ctx.source) as SourceId | undefined;
   const tabs = [
     { key: "all", label: t.allSources, href: countryPath(locale, country, undefined, ctx.category) },

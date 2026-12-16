@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { CATEGORY_PAGES, findCategory } from "@/components/Chips";
 import { CountryView, countryHeading, countryPath, countryTopTitles } from "@/components/CountryView";
 import { RegionTabs } from "@/components/RegionTabs";
-import { getRegion, sourcesFor } from "@/config/countries";
+import { getRegion, portalsFor } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
 import type { SourceId } from "@/config/sources";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
@@ -19,7 +19,7 @@ function parse(code: string, source: string, category: string) {
   const cat = findCategory(category);
   if (!c || !cat) return null;
   if (source === "all") return { code: c.code, source: undefined, category: cat.slug };
-  const list = sourcesFor(c.code) as string[];
+  const list = portalsFor(c.code) as string[];
   if (list.length > 1 && list.includes(source)) return { code: c.code, source: source as SourceId, category: cat.slug };
   return null;
 }

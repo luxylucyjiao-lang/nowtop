@@ -2,7 +2,7 @@
 // 이슈 페이지는 지금 종합 순위 상위 이슈만 (한 곳에서 잠깐 뜬 얇은 페이지는 넣지 않음)
 import type { MetadataRoute } from "next";
 import { CATEGORY_SLUGS } from "@/config/categories";
-import { REGION_CODES, sourcesFor } from "@/config/countries";
+import { REGION_CODES, portalsFor } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
 import { getTopSlugs } from "@/lib/data";
 
@@ -19,7 +19,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...CATEGORY_SLUGS.map((c) => ({ path: `/category/${c}`, freq: "hourly" as const, priority: 0.7 })),
     ...REGION_CODES.flatMap((code) => {
       const c = code.toLowerCase();
-      const list = sourcesFor(code);
+      const list = portalsFor(code);
       return [
         { path: `/country/${c}`, freq: "hourly" as const, priority: 0.8 },
         ...(list.length > 1 ? list.map((s) => ({ path: `/country/${c}/${s}`, freq: "hourly" as const, priority: 0.5 })) : []),

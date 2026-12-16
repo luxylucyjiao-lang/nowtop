@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { locale as rootLocale } from "next/root-params";
 import { Suspense } from "react";
-import { getRegion, sourcesFor } from "@/config/countries";
+import { getRegion, portalsFor } from "@/config/countries";
 
 // "○○ 위키백과 1위"를 누르면 그 나라의 위키백과 순위 탭으로 바로 간다 (종합 탭은 순위가 달라 헷갈림).
 // 출처가 하나뿐인 나라는 플랫폼 탭이 없으므로 나라 페이지로
 function sourceHref(locale: string, scope: string, source: string) {
   const base = `/${locale}/country/${scope.toLowerCase()}`;
-  const list = sourcesFor(scope) as string[];
+  const list = portalsFor(scope) as string[];
+  // 유튜브 음악 차트에서 뜬 곡은 "유튜브 → 음악"으로
+  if (source === "youtube-music" && list.includes("youtube")) return `${base}/youtube/music`;
   return list.length > 1 && list.includes(source) ? `${base}/${source}` : base;
 }
 import { LOCALES } from "@/config/limits";

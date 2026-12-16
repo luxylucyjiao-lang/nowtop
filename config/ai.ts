@@ -23,8 +23,8 @@ export const AI_MODELS = [
 
 export const AI = {
   batchSize: 20, // 한 번 요청에 보내는 키워드 수
-  maxPerRun: 160, // 수집 1회당 처리할 최대 키워드 수 (남은 것은 다음 수집 때)
-  timeBudgetMin: 6, // AI 정리에 쓰는 최대 시간(분). 넘으면 멈추고 다음 수집 때 이어서
+  maxPerRun: 400, // 수집 1회당 처리할 최대 키워드 수 (남은 것은 다음 수집 때)
+  timeBudgetMin: 10, // AI 정리에 쓰는 최대 시간(분). 넘으면 멈추고 다음 수집 때 이어서
   maxNewsPerKeyword: 3,
   summaryMaxChars: 280,
   // GDELT 뉴스 검색: PC와 GitHub 모두에서 계속 거절(429)당해 꺼 둠. 0이면 사용 안 함

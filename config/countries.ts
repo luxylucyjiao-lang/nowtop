@@ -62,7 +62,7 @@ export function getRegion(code: string): Region | undefined {
 }
 
 // 위키백과 국가별 데이터가 없는 나라 (Wikimedia 비공개, 대체 언어판도 품질 문제로 사용 안 함)
-export const WIKI_UNAVAILABLE = ["HK", "VN", "TR"];
+export const WIKI_UNAVAILABLE = ["HK", "VN", "TR", "NG"]; // NG: 국가별 결과가 늘 0건 (2026-12-16 확인)
 
 // 그 지역을 수집하는 플랫폼 (나라별 페이지의 플랫폼 탭)
 export function sourcesFor(code: string): ("google-trends" | "youtube" | "youtube-music" | "wikipedia" | "baidu")[] {

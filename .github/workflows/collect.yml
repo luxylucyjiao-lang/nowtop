@@ -7,9 +7,12 @@ name: collect
 
 on:
   schedule:
-    # 매시 17분 (UTC 기준). 정각은 GitHub이 붐벼서 피함
+    # 매시 17분 (UTC 기준). 정각은 GitHub이 붐벼서 피함.
+    # 실제로는 GitHub이 붐비면 자주 빠지므로, 주 실행은 Cloudflare Worker(cloudflare/collect-trigger.js)가
+    # 매시간 아래 workflow_dispatch로 요청한다. 이 예약은 Worker가 멈췄을 때의 보조 역할
+    # (둘이 겹쳐도 각 출처는 정해진 간격 안에는 다시 받지 않아 부담이 거의 없음)
     - cron: "17 * * * *"
-  workflow_dispatch: {} # Actions 화면에서 "Run workflow" 버튼으로 직접 실행
+  workflow_dispatch: {} # Actions 화면의 "Run workflow" 버튼 또는 Cloudflare Worker가 실행
 
 # 앞선 수집이 아직 돌고 있으면 새 수집은 기다렸다가 실행 (동시에 두 개가 돌지 않게)
 concurrency:

@@ -15,7 +15,6 @@ const LICENSES: { item: string; note: string; href?: string }[] = [
   { item: "YouTube", note: "YouTube API Services · YouTube Terms of Service", href: "https://www.youtube.com/t/terms" },
   { item: "Wikipedia", note: "Wikimedia pageviews API · CC0", href: "https://wikitech.wikimedia.org/wiki/Data_Platform/Data_Lake/Traffic/Pageviews" },
   { item: "Baidu", note: "百度热搜 (top.baidu.com)", href: "https://top.baidu.com/" },
-  { item: "Pretendard", note: "SIL Open Font License 1.1", href: "https://github.com/orioncactus/pretendard" },
   { item: "Noto Serif KR", note: "SIL Open Font License 1.1", href: "https://fonts.google.com/noto/specimen/Noto+Serif+KR" },
 ];
 

@@ -9,6 +9,8 @@
 import { config } from "dotenv";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SOURCES, type SourceId } from "../config/sources";
+import { CATEGORY_SLUGS } from "../config/categories";
+import { LOCALES } from "../config/limits";
 import { sleep } from "./lib/http";
 import { joinCjkSpaces, toSlug } from "./normalize";
 import { mergeSameNameTopics, mergeSimilarTopics } from "./ai/merge";
@@ -224,9 +226,37 @@ async function notifySite() {
       signal: AbortSignal.timeout(20_000),
     });
     console.log(res.ok ? "사이트 화면 새로 고침 완료" : `사이트 새로 고침 실패: ${res.status}`);
+    if (res.ok) await warmPages(site);
   } catch (e) {
     console.log(`사이트 새로 고침 실패: ${e instanceof Error ? e.message : e}`);
   }
+}
+
+// 새로 고침 표시 후, 많이 보는 화면을 한 번씩 열어 미리 새로 만들어 둔다
+// (방문자가 직전 화면을 보게 되는 일을 줄인다). 실패해도 상관없다
+const WARM_COUNTRIES = ["us", "kr", "jp", "in", "br", "gb", "de", "fr"];
+async function warmPages(site: string) {
+  const paths = LOCALES.flatMap((l) => [
+    `/${l}`,
+    ...CATEGORY_SLUGS.filter((c) => c !== "other").map((c) => `/${l}/category/${c}`),
+    ...WARM_COUNTRIES.map((c) => `/${l}/country/${c}`),
+  ]);
+  let ok = 0;
+  const queue = [...paths];
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      for (let p = queue.shift(); p; p = queue.shift()) {
+        try {
+          const r = await fetch(site + p, { signal: AbortSignal.timeout(30_000) });
+          await r.arrayBuffer();
+          if (r.ok) ok++;
+        } catch {
+          /* 다음 방문 때 새로 만들어진다 */
+        }
+      }
+    }),
+  );
+  console.log(`주요 화면 미리 열기: ${ok}/${paths.length}`);
 }
 
 main().catch((e) => {

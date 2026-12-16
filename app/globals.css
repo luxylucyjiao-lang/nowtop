@@ -32,8 +32,9 @@
   --color-faint: var(--faint);
   --color-line: var(--line);
   --color-link: var(--link);
-  --font-sans: "Pretendard Variable", system-ui, sans-serif;
-  --font-serif: "Noto Serif KR", Georgia, serif;
+  /* 기기 글꼴: 아이폰·맥 Apple SD Gothic Neo, 윈도우 맑은 고딕, 안드로이드 Noto Sans */
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  --font-serif: var(--font-serif-kr), Georgia, serif;
 }
 
 html {

@@ -80,14 +80,14 @@ export function SearchLinks({ locale, title, hits }: { locale: Locale; title: st
   const buttons = buildSearchButtons(locale, title, hits);
   return (
     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2 px-5 pt-4">
-      <span className="mr-1 text-xs text-muted">{TEXT[locale].heading}</span>
+      <span className="mr-1 text-[13px] font-semibold">{TEXT[locale].heading}</span>
       {buttons.map((b) => (
         <a
           key={b.key}
           href={b.href}
           target="_blank"
           rel={REL}
-          className="whitespace-nowrap text-[14px] text-fg underline-offset-4 hover:underline"
+          className="whitespace-nowrap text-[13px] text-muted underline-offset-4 hover:text-fg hover:underline"
         >
           {b.label} <span aria-hidden="true" className="text-faint">↗</span>
         </a>

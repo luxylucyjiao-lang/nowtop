@@ -23,7 +23,9 @@ import { QUICK_COUNTRIES } from "@/components/RegionNav";
 import { getTopCountries, getTopSlugs, getTopicDetail } from "@/lib/data";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 
-const PRERENDER_TOP = 100;
+// 배포할 때 미리 만들어 두는 상위 이슈 수 (언어 9개씩). 나머지는 처음 방문할 때 만들어 저장한다.
+// 너무 많으면 배포 중 데이터베이스 요청이 몰려 가끔 실패한다 (2026-12-16 100 → 30)
+const PRERENDER_TOP = 30;
 
 type Props = PageProps<"/[locale]/keyword/[slug]">;
 

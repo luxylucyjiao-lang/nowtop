@@ -20,6 +20,14 @@ function cacheRankings() {
   cacheTag("rankings");
 }
 
+// 출처·나라별 최신 목록. 모든 페이지가 같은 것을 쓰므로 한 번만 읽어 함께 쓴다 (배포 때 수천 페이지가 같은 조회를 반복하지 않게)
+async function snapshotEntries(): Promise<[number, Snap][]> {
+  "use cache";
+  cacheRankings();
+  return [...(await latestSnapshots(db()))];
+}
+const sharedSnapshots = async () => new Map(await snapshotEntries());
+
 type Loc = { locale: string; title: string; summary: string | null; tagline: string | null };
 type TopicRow = { id: number; slug: string; name: string; category: string | null; topic_localizations: Loc[] };
 type KeywordRow = { id: number; slug: string; text: string; category: string | null; topic_id: number | null };
@@ -202,7 +210,7 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
     .limit(limit);
   if (error) throw new Error(`순위 조회 실패: ${error.message}`);
   const history = await rankHistory(client);
-  const snaps = await latestSnapshots(client);
+  const snaps = await sharedSnapshots();
   const shown = await latestShownItems(client, snaps);
   const tops = topAppearances(snaps, shown);
   const terms = commonTerms(snaps, shown);
@@ -237,7 +245,7 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
   "use cache";
   cacheRankings();
   const client = db();
-  const snaps = await latestSnapshots(client);
+  const snaps = await sharedSnapshots();
   const rows = await latestShownItems(client, snaps);
 
   type G = { score: number; scopes: Set<string>; sources: Set<SourceId>; keywordId: number; best: number; topicId: number | null };
@@ -329,7 +337,7 @@ export async function getTopCountries(limit: number): Promise<string[]> {
     .order("rank")
     .limit(TOP_COUNTRY_POOL);
   const keys = new Set((top ?? []).map((r) => (r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`)));
-  const snaps = await latestSnapshots(client);
+  const snaps = await sharedSnapshots();
   const rows = await latestShownItems(client, snaps);
   const scopesByKey = new Map<string, Set<string>>();
   for (const r of rows) {
@@ -380,7 +388,7 @@ export async function getCountryRanking(
   "use cache";
   cacheRankings();
   const client = db();
-  const all = [...(await latestSnapshots(client))].filter(([, s]) => s.scope === code);
+  const all = [...(await sharedSnapshots())].filter(([, s]) => s.scope === code);
   const available = [...new Set(all.map(([, s]) => s.source_id))].sort(
     (a, b) => SOURCE_IDS.indexOf(a) - SOURCE_IDS.indexOf(b),
   );
@@ -498,7 +506,7 @@ export async function getTopicDetail(slug: string, locale: Locale) {
   // "검색된 곳"에는 목록에서 실제로 보이는 검색어만 (민감 표시로 목록에서 숨긴 검색어의 순위는 빼야 눌렀을 때 순위가 맞는다)
   const ids = keywords.filter((k) => !(k as KeywordRow & { is_sensitive?: boolean }).is_sensitive).map((k) => k.id);
 
-  const snaps = await latestSnapshots(client);
+  const snaps = await sharedSnapshots();
   const appearances: Appearance[] = [];
   // '직접 검색하기'용: 각 출처에서 실제로 뜬 것 (영상 주소, 위키백과 문서 주소, 검색어 원문)
   const hits: { scope: string; source: SourceId; rank: number; url: string | null; project: string | null; term: string }[] = [];

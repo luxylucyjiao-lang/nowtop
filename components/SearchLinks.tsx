@@ -2,7 +2,7 @@
 // 순서: ① 이 이슈가 실제로 뜬 플랫폼 (순위 높은 순) ② 사용자 언어의 지역 포털 ③ 나머지 공통 버튼
 // 가능하면 검색 대신 원본으로 바로 보낸다: 유튜브는 그 영상, 위키백과는 사용자 언어판에서 뜬 그 문서
 import { getCountry } from "@/config/countries";
-import { SOURCES, type SourceId } from "@/config/sources";
+import { SOURCES, isYoutube, type SourceId } from "@/config/sources";
 import type { Locale } from "@/lib/i18n";
 
 export type Hit = { scope: string; source: SourceId; rank: number; url: string | null; project: string | null; term: string };
@@ -44,7 +44,7 @@ export function buildSearchButtons(locale: Locale, title: string, hits: Hit[]): 
 
   // 유튜브: ① 사용자 언어를 쓰는 나라에서 가장 높았던 영상 ② 전체에서 가장 높았던 영상 ③ 없으면 최신순 검색
   // (30일 지난 영상은 주소가 지워져 있으므로 자동으로 검색으로 바뀐다)
-  const videos = best("youtube").filter((h) => h.url);
+  const videos = hits.filter((h) => isYoutube(h.source) && h.url);
   const video = videos.find((h) => base(getCountry(h.scope)?.newsLang ?? "") === locale) ?? videos[0];
   // 위키백과: 사용자 언어판에서 뜬 문서가 있으면 그 문서로, 아니면 사용자 언어판에서 검색
   const article = best("wikipedia").find((h) => h.url && h.project === `${locale}.wikipedia`);
@@ -59,7 +59,7 @@ export function buildSearchButtons(locale: Locale, title: string, hits: Hit[]): 
     naver: () => ({ key: "naver", label: t.naverNews, href: naverNews(title) }),
     yahoo: () => ({ key: "yahoo", label: "Yahoo!ニュース", href: yahooNews(title) }),
   };
-  const SOURCE_BTN: Record<SourceId, string> = { "google-trends": "google", "google-news": "google", youtube: "youtube", wikipedia: "wikipedia", baidu: "baidu" };
+  const SOURCE_BTN: Record<SourceId, string> = { "google-trends": "google", "google-news": "google", youtube: "youtube", "youtube-music": "youtube", wikipedia: "wikipedia", baidu: "baidu" };
 
   const order: string[] = [];
   for (const h of hits) order.push(SOURCE_BTN[h.source]); // ① 순위 높은 플랫폼부터

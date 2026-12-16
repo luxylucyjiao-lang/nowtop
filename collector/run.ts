@@ -23,11 +23,11 @@ import { baidu } from "./sources/baidu";
 import { googleTrends } from "./sources/googleTrends";
 import type { CollectedItem, SourceModule } from "./sources/types";
 import { wikipedia } from "./sources/wikipedia";
-import { youtube } from "./sources/youtube";
+import { youtube, youtubeMusic } from "./sources/youtube";
 
 config({ path: ".env.local", quiet: true });
 
-const MODULES: SourceModule[] = [googleTrends, wikipedia, baidu, youtube];
+const MODULES: SourceModule[] = [googleTrends, wikipedia, baidu, youtube, youtubeMusic];
 
 const args = new Map(
   process.argv.slice(2).map((a) => {

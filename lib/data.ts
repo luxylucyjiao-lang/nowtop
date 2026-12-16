@@ -2,7 +2,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
 import { latestShownItems, latestSnapshots, type Snap } from "@/collector/ranking";
-import { SOURCE_IDS, SOURCES, type SourceId } from "@/config/sources";
+import { SOURCE_IDS, SOURCES, isYoutube, type SourceId } from "@/config/sources";
 import { CATEGORY_POWER, itemScore, scopeMaxScores, worldScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
 
@@ -89,7 +89,7 @@ function commonTerms(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeof l
     const byText = stats.get(key) ?? new Map<string, { scopes: Set<string>; s: number; search: boolean }>();
     const st = byText.get(text) ?? { scopes: new Set<string>(), s: 0, search: false };
     st.scopes.add(snap.scope);
-    if (snap.source_id !== "youtube") st.search = true;
+    if (!isYoutube(snap.source_id)) st.search = true;
     st.s = Math.max(st.s, itemScore(snap.source_id, r.rank));
     byText.set(text, st);
     stats.set(key, byText);

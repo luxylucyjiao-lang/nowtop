@@ -65,10 +65,10 @@ export function getRegion(code: string): Region | undefined {
 export const WIKI_UNAVAILABLE = ["HK", "VN", "TR"];
 
 // 그 지역을 수집하는 플랫폼 (나라별 페이지의 플랫폼 탭)
-export function sourcesFor(code: string): ("google-trends" | "youtube" | "wikipedia" | "baidu")[] {
+export function sourcesFor(code: string): ("google-trends" | "youtube" | "youtube-music" | "wikipedia" | "baidu")[] {
   const c = code.toUpperCase();
   if (c in EXTRA_SCOPES) return ["baidu"];
-  return WIKI_UNAVAILABLE.includes(c) ? ["google-trends", "youtube"] : ["google-trends", "youtube", "wikipedia"];
+  return WIKI_UNAVAILABLE.includes(c) ? ["google-trends", "youtube", "youtube-music"] : ["google-trends", "youtube", "youtube-music", "wikipedia"];
 }
 
 export function getCountry(code: string): Country | undefined {

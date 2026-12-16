@@ -31,8 +31,10 @@ const CATEGORY_HINT: Record<string, string> = {
   "19": "lifestyle",
 };
 
-export const youtube: SourceModule = {
-  id: "youtube",
+// category: 유튜브 카테고리 번호 ("10" = 음악). 없으면 전체 인기 영상
+function youtubeModule(id: "youtube" | "youtube-music", category?: string): SourceModule {
+  return {
+  id,
   delayMs: 300,
   scopes: () => COUNTRIES.map((c) => c.code),
 
@@ -41,7 +43,7 @@ export const youtube: SourceModule = {
     if (!key) throw new Error("YOUTUBE_API_KEY 가 설정되지 않음");
 
     const res = await fetchJson<{ items?: Video[] }>(
-      `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&chart=mostPopular&regionCode=${scope}&maxResults=50`,
+      `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&chart=mostPopular&regionCode=${scope}&maxResults=50${category ? `&videoCategoryId=${category}` : ""}`,
       { headers: { "X-Goog-Api-Key": key } },
     );
     const fallbackLang = baseLang(getCountry(scope)?.newsLang ?? "en");
@@ -67,3 +69,7 @@ export const youtube: SourceModule = {
     };
   },
 };
+}
+
+export const youtube = youtubeModule("youtube");
+export const youtubeMusic = youtubeModule("youtube-music", "10");

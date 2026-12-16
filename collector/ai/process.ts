@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { AI } from "../../config/ai";
 import { CATEGORY_SLUGS, type CategorySlug } from "../../config/categories";
 import { AI_LOCALES as LOCALES } from "../../config/limits";
+import { isYoutube } from "../../config/sources";
 import { itemScore } from "../../lib/scoring";
 import { sleep } from "../lib/http";
 import { toSlug } from "../normalize";
@@ -73,7 +74,7 @@ async function buildInputs(db: SupabaseClient, only?: Set<number>): Promise<Inpu
     if (typeof r.extra?.videoId === "string" && !videoId.has(r.keyword_id)) videoId.set(r.keyword_id, r.extra.videoId);
     if (snap.source_id === "wikipedia" && typeof r.extra?.project === "string" && !wikiPage.has(r.keyword_id))
       wikiPage.set(r.keyword_id, { project: r.extra.project, article: r.raw_title });
-    onlyVideo.set(r.keyword_id, (onlyVideo.get(r.keyword_id) ?? true) && snap.source_id === "youtube");
+    onlyVideo.set(r.keyword_id, (onlyVideo.get(r.keyword_id) ?? true) && isYoutube(snap.source_id));
   }
   const ids = [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, AI.maxPerRun).map(([id]) => id);
   if (!ids.length) return [];

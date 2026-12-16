@@ -40,6 +40,17 @@ export const SOURCES = {
     worldTop: 20,
     intervalHours: 1,
   },
+  // 유튜브 음악 카테고리(10) 인기 영상: 같은 공식 API·키. 음악 차트는 몇 주씩 상위에 머물러
+  // 종합 순위를 음악이 덮지 않도록 가중치·반영 순위를 낮게 잡는다 (중국은 유튜브가 없어 제외)
+  "youtube-music": {
+    name: { en: "YouTube music", ko: "유튜브 음악", ja: "YouTube 音楽", zh: "YouTube 音乐", es: "YouTube música", pt: "YouTube música", id: "Musik YouTube", de: "YouTube Musik", fr: "YouTube musique" },
+    enabled: true,
+    weight: 0.35,
+    keep: 20,
+    show: 20,
+    worldTop: 10,
+    intervalHours: 3,
+  },
   // 꺼둠: Google News RSS 약관이 "개인적·비상업적 피드 리더 용도 외 사용 금지"로 명시 (2026-12-04 확인)
   "google-news": {
     name: { en: "Google News", ko: "구글 뉴스", ja: "Google ニュース", zh: "Google 新闻", es: "Google Noticias", pt: "Google Notícias", id: "Google Berita", de: "Google News", fr: "Google Actualités" },
@@ -55,3 +66,7 @@ export const SOURCES = {
 export type SourceId = keyof typeof SOURCES;
 
 export const SOURCE_IDS = Object.keys(SOURCES) as SourceId[];
+
+// 유튜브 계열 출처 (영상 데이터 30일 보관 규칙, '영상만 있는 검색어' 판단 등에 함께 쓴다)
+export const YOUTUBE_SOURCES: SourceId[] = ["youtube", "youtube-music"];
+export const isYoutube = (id: string) => (YOUTUBE_SOURCES as string[]).includes(id);

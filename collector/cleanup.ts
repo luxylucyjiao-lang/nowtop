@@ -5,6 +5,7 @@
 //  - 유튜브: YouTube API 정책상 받은 데이터(영상 제목·조회수·링크 등)는 30일까지만 보관할 수 있다.
 //    30일 지난 유튜브 목록은 순위 숫자만 남기고 그 내용을 지운다 (이슈 이름·설명은 우리가 쓴 글이라 남는다)
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { YOUTUBE_SOURCES } from "../config/sources";
 
 const KEEP_ALL_DAYS = 8;
 const RUN_LOG_DAYS = 30;
@@ -90,7 +91,7 @@ export async function expireYoutubeData(db: SupabaseClient): Promise<{ items: nu
     const { data, error } = await db
       .from("snapshots")
       .select("id")
-      .eq("source_id", "youtube")
+      .in("source_id", YOUTUBE_SOURCES)
       .lt("collected_at", cutoff)
       .order("id")
       .range(from, from + PAGE - 1);
@@ -126,7 +127,7 @@ export async function expireYoutubeData(db: SupabaseClient): Promise<{ items: nu
         .from("snapshot_items")
         .select("keyword_id, snapshots!inner(source_id, collected_at)")
         .in("keyword_id", chunk)
-        .or(`source_id.neq.youtube,collected_at.gte.${cutoff}`, { referencedTable: "snapshots" })
+        .or(`source_id.not.in.(${YOUTUBE_SOURCES.join(",")}),collected_at.gte.${cutoff}`, { referencedTable: "snapshots" })
         .range(from, from + PAGE - 1);
       if (error) throw new Error(`유튜브 검색어 확인 실패: ${error.message}`);
       for (const r of data ?? []) alive.add(r.keyword_id);

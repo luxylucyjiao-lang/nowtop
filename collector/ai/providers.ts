@@ -1,5 +1,6 @@
 // AI 호출: Gemini / Groq / OpenRouter / Cloudflare. 응답은 JSON 문자열. 키는 헤더로만 보낸다.
-// 일시적 오류(혼잡 503, 한도 429, 서버 5xx, 시간 초과)는 같은 모델로 잠시 후 다시 시도한다.
+// 일시적 오류(혼잡 503, 서버 5xx, 시간 초과)는 같은 모델로 잠시 후 다시 시도한다.
+// 한도 초과(429)는 다시 하지 않고, 그 모델을 잠시 쉬게 한 뒤 바로 다음 모델로 넘어간다.
 import { AI_MODELS } from "../../config/ai";
 import { sleep } from "../lib/http";
 
@@ -17,9 +18,19 @@ const RETRY_WAITS_MS = [5_000, 15_000];
 const REQUEST_TIMEOUT_MS = 45_000; // 요청 하나가 이보다 오래 걸리면 포기
 const CALL_BUDGET_MS = 3 * 60_000; // callJson 한 번(모든 모델·재시도 포함)의 최대 시간
 
-// 남은 시간 안에서만 기다린다
-let deadline = Infinity;
-const remaining = () => deadline - Date.now();
+const COOLDOWN_MS = 90_000; // 한도(429)에 걸린 모델은 이 시간 동안 건너뜀 (매번 다시 두드리며 시간 낭비하지 않게)
+const DAILY_COOLDOWN_MS = 6 * 3600_000; // 하루 한도를 다 쓴 모델은 이번 실행 동안 건너뜀
+
+// 모델별 "이 시각까지 쉬기"
+const resting = new Map<string, number>();
+function rest(model: string, message: string) {
+  const daily = /per day|daily|PerDay|quota/i.test(message);
+  resting.set(model, Date.now() + (daily ? DAILY_COOLDOWN_MS : COOLDOWN_MS));
+}
+
+// 동시에 여러 요청이 돌 수 있어서 마감 시각은 요청마다 따로 들고 다닌다
+type Ctx = { deadline: number };
+const remainingOf = (ctx: Ctx) => ctx.deadline - Date.now();
 
 // 응답에 설명 문장이 섞여 와도 JSON 부분만 꺼낸다
 function extractJson(text: string): string {
@@ -28,9 +39,9 @@ function extractJson(text: string): string {
   return start >= 0 && end > start ? text.slice(start, end + 1) : text;
 }
 
-async function post(url: string, headers: Record<string, string>, body: unknown, label: string) {
+async function post(ctx: Ctx, url: string, headers: Record<string, string>, body: unknown, label: string) {
   let res: Response;
-  const timeout = Math.min(REQUEST_TIMEOUT_MS, remaining());
+  const timeout = Math.min(REQUEST_TIMEOUT_MS, remainingOf(ctx));
   if (timeout < 5_000) throw new AiError(`${label}: 시간 초과로 건너뜀`, false);
   try {
     res = await fetch(url, {
@@ -44,16 +55,19 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
   }
   const json = (await res.json().catch(() => ({}))) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!res.ok) {
-    const transient = res.status === 429 || res.status >= 500;
-    throw new AiError(`${label} HTTP ${res.status}: ${json.error?.message ?? ""}`, transient);
+    const msg = `${label} HTTP ${res.status}: ${json.error?.message ?? ""}`;
+    // 429: 다음 모델로는 넘어가되 같은 모델로 다시 하지는 않는다
+    if (res.status === 429) throw new AiError(msg, true, false);
+    throw new AiError(msg, res.status >= 500);
   }
   return json;
 }
 
-async function callGemini(model: string, system: string, user: string): Promise<string> {
+async function callGemini(ctx: Ctx, model: string, system: string, user: string): Promise<string> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new AiError("GEMINI_API_KEY 가 설정되지 않음", false);
   const body = await post(
+    ctx,
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     { "x-goog-api-key": key },
     {
@@ -87,7 +101,7 @@ function hasKey(provider: ModelSpec["provider"]) {
   return !!process.env[OPENAI_COMPAT[provider].key]?.trim();
 }
 
-async function callCompat(provider: CompatProvider, model: string, system: string, user: string): Promise<string> {
+async function callCompat(ctx: Ctx, provider: CompatProvider, model: string, system: string, user: string): Promise<string> {
   const p = OPENAI_COMPAT[provider];
   const key = process.env[p.key]!.trim();
   const label = `${p.name} ${model}`;
@@ -100,24 +114,27 @@ async function callCompat(provider: CompatProvider, model: string, system: strin
   const extra = provider === "cloudflare" ? { max_tokens: 8192 } : {};
   let body;
   try {
-    body = await post(p.url(), headers, { model, temperature: 0.2, response_format: { type: "json_object" }, messages, ...extra }, label);
+    body = await post(ctx, p.url(), headers, { model, temperature: 0.2, response_format: { type: "json_object" }, messages, ...extra }, label);
   } catch (e) {
     // JSON 모드를 못 쓰는 모델(400)이면 JSON 모드 없이 한 번 더 받아서 JSON 부분만 꺼낸다
     if (!(e instanceof AiError) || !/HTTP 400/.test(e.message)) throw e;
-    body = await post(p.url(), headers, { model, temperature: 0.2, messages, ...extra }, label);
+    body = await post(ctx, p.url(), headers, { model, temperature: 0.2, messages, ...extra }, label);
   }
   const text = body.choices?.[0]?.message?.content ?? body.result?.response;
   if (!text) throw new AiError(`${label}: 빈 응답`, true);
   return extractJson(typeof text === "string" ? text : JSON.stringify(text));
 }
 
-async function callModel(spec: ModelSpec, system: string, user: string): Promise<string> {
+async function callModel(ctx: Ctx, spec: ModelSpec, system: string, user: string): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return spec.provider === "gemini" ? await callGemini(spec.model, system, user) : await callCompat(spec.provider, spec.model, system, user);
+      return spec.provider === "gemini"
+        ? await callGemini(ctx, spec.model, system, user)
+        : await callCompat(ctx, spec.provider, spec.model, system, user);
     } catch (e) {
+      if (e instanceof AiError && /HTTP 429/.test(e.message)) rest(spec.model, e.message);
       if (!(e instanceof AiError) || !e.retry || attempt >= RETRY_WAITS_MS.length) throw e;
-      if (remaining() < RETRY_WAITS_MS[attempt] + 10_000) throw e; // 기다릴 시간이 없으면 다음 모델로
+      if (remainingOf(ctx) < RETRY_WAITS_MS[attempt] + 10_000) throw e; // 기다릴 시간이 없으면 다음 모델로
       await sleep(RETRY_WAITS_MS[attempt]);
     }
   }
@@ -129,15 +146,16 @@ export async function callJson(
   user: string,
   untilMs?: number,
 ): Promise<{ model: string; text: string; skipped: string[] }> {
-  deadline = Math.min(untilMs ?? Infinity, Date.now() + CALL_BUDGET_MS);
+  const ctx: Ctx = { deadline: Math.min(untilMs ?? Infinity, Date.now() + CALL_BUDGET_MS) };
   const errors: string[] = [];
   for (const spec of (AI_MODELS as readonly ModelSpec[]).filter((s) => hasKey(s.provider))) {
-    if (remaining() < 10_000) {
+    if ((resting.get(spec.model) ?? 0) > Date.now()) continue; // 한도에 걸려 쉬는 중
+    if (remainingOf(ctx) < 10_000) {
       errors.push("시간 초과");
       break;
     }
     try {
-      const text = await callModel(spec, system, user);
+      const text = await callModel(ctx, spec, system, user);
       JSON.parse(text); // 형식이 깨진 응답이면 다음 모델로
       return { model: spec.model, text, skipped: errors };
     } catch (e) {

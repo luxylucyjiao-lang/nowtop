@@ -190,9 +190,18 @@ export async function processPendingKeywords(
   const fallbackReasons = new Set<string>();
   // AI 정리 전체 시간 제한. 다 못 한 키워드는 다음 수집 때 이어서 처리한다
   const until = Date.now() + AI.timeBudgetMin * 60_000;
-  for (const batch of chunk(inputs, AI.batchSize)) {
+  // 묶음 여러 개를 동시에 보낸다 (모델마다 한도가 따로라 동시에 보내도 된다). 한 곳이 멈추면 모두 멈춤
+  const batches = chunk(inputs, AI.batchSize);
+  let next = 0;
+  let stop = false;
+  let timeNoted = false;
+  let allFailed = 0; // 모든 모델이 실패한 묶음이 연달아 몇 번인지
+  const worker = async () => {
+  while (!stop && next < batches.length) {
+    const batch = batches[next++];
     if (Date.now() > until - 30_000) {
-      console.log(`  AI 시간 제한(${AI.timeBudgetMin}분) 도달 — 남은 키워드는 다음 수집 때 처리`);
+      if (!timeNoted) console.log(`  AI 시간 제한(${AI.timeBudgetMin}분) 도달 — 남은 키워드는 다음 수집 때 처리`);
+      timeNoted = true;
       break;
     }
     // today: 위키백과 생몰년(예: 1939–2026)으로 올해 별세를 알아볼 수 있게
@@ -202,9 +211,14 @@ export async function processPendingKeywords(
       result = await callJson(SYSTEM, user, until);
     } catch (e) {
       // 모든 모델이 실패 → 이번 수집은 여기서 멈추고 다음 수집 때 이어서
-      console.log(`  AI 중단: ${e instanceof Error ? e.message : e}`);
+      // 한 묶음만 실패하면 그 묶음은 다음 수집 때로 미루고 계속. 연달아 3번 실패하면 이번에는 멈춤
+      allFailed++;
+      if (allFailed < 3) continue;
+      if (!stop) console.log(`  AI 중단: ${e instanceof Error ? e.message : e}`);
+      stop = true;
       break;
     }
+    allFailed = 0;
     modelUse.set(result.model, (modelUse.get(result.model) ?? 0) + 1);
     result.skipped.forEach((s) => fallbackReasons.add(s.replace(/:.*$/, "")));
 
@@ -229,6 +243,8 @@ export async function processPendingKeywords(
     failed += bad.length;
     for (const o of ok) if (!existing.includes(o.topicName)) existing.push(o.topicName);
   }
+  };
+  await Promise.all(Array.from({ length: Math.min(AI.concurrency, batches.length) }, worker));
   if (fallbackReasons.size) console.log(`  백업 모델로 넘어간 이유: ${[...fallbackReasons].join(" / ")}`);
   const models = [...modelUse.entries()].map(([m, n]) => `${m} ${n}회`).join(", ");
   return { done, failed, models: models || undefined };

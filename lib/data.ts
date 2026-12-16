@@ -1,7 +1,7 @@
 // 화면용 데이터 읽기 (공개 읽기 전용 키 사용). 결과는 캐시해 두고, 수집 후 "rankings" 태그로 새로 고친다.
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
-import { latestShownItems, latestSnapshots, type Snap } from "@/collector/ranking";
+import { latestShownItems, snapshotPairs, type Snap } from "@/collector/ranking";
 import { SOURCE_IDS, SOURCES, isYoutube, type SourceId } from "@/config/sources";
 import { CATEGORY_POWER, itemScore, scopeMaxScores, worldScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
@@ -21,12 +21,27 @@ function cacheRankings() {
 }
 
 // 출처·나라별 최신 목록. 모든 페이지가 같은 것을 쓰므로 한 번만 읽어 함께 쓴다 (배포 때 수천 페이지가 같은 조회를 반복하지 않게)
-async function snapshotEntries(): Promise<[number, Snap][]> {
+// previous: 순위 등락(▲▼ NEW)을 계산할 직전 목록
+// (previous: 여러 출처를 합친 목록용, previousOwn: 한 출처만 보는 목록용. collector/ranking.ts 설명 참고)
+async function snapshotEntries(): Promise<Record<"latest" | "previous" | "previousOwn", [number, Snap][]>> {
   "use cache";
   cacheRankings();
-  return [...(await latestSnapshots(db()))];
+  const { latest, previous, previousOwn } = await snapshotPairs(db());
+  return { latest: [...latest], previous: [...previous], previousOwn: [...previousOwn] };
 }
-const sharedSnapshots = async () => new Map(await snapshotEntries());
+const sharedSnapshots = async () => new Map((await snapshotEntries()).latest);
+// 같은 캐시 함수를 한 번만 불러 최신·직전 목록을 함께 받는다 (두 번 부르면 Next가 캐시 안에서 막는다)
+const sharedSnapshotSets = async (own = false) => {
+  const e = await snapshotEntries();
+  return { snaps: new Map(e.latest), prev: new Map(own ? e.previousOwn : e.previous) };
+};
+
+// 직전 순위와 비교한 등락. 직전 목록이 없으면 표시하지 않는다
+function rankChange(key: string, rank: number, prev: Map<string, number> | null): RankItem["change"] {
+  if (!prev) return undefined;
+  const p = prev.get(key);
+  return p === undefined ? "new" : p - rank;
+}
 
 type Loc = { locale: string; title: string; summary: string | null; tagline: string | null };
 type TopicRow = { id: number; slug: string; name: string; category: string | null; topic_localizations: Loc[] };
@@ -245,32 +260,39 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
   "use cache";
   cacheRankings();
   const client = db();
-  const snaps = await sharedSnapshots();
+  const { snaps, prev: prevSnaps } = await sharedSnapshotSets();
   const rows = await latestShownItems(client, snaps);
 
-  type G = { score: number; scopes: Set<string>; sources: Set<SourceId>; keywordId: number; best: number; topicId: number | null };
-  const groups = new Map<string, G>();
-  const max = scopeMaxScores(snaps.values());
-  for (const r of rows) {
-    if (r.keywords?.is_sensitive) continue;
-    const snap = snaps.get(r.snapshot_id)!;
-    const s = worldScore(snap.source_id, r.rank, snap.scope, max, CATEGORY_POWER);
-    if (s <= 0) continue;
-    const topicId = r.keywords?.topic_id ?? null;
-    const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;
-    const g = groups.get(key) ?? { score: 0, scopes: new Set(), sources: new Set(), keywordId: r.keyword_id, best: 0, topicId };
-    g.score += s;
-    g.scopes.add(snap.scope);
-    g.sources.add(snap.source_id);
-    if (s > g.best) {
-      g.best = s;
-      g.keywordId = r.keyword_id;
+  type G = { key: string; score: number; scopes: Set<string>; sources: Set<SourceId>; keywordId: number; best: number; topicId: number | null };
+  const group = (list: typeof rows, from: Map<number, Snap>) => {
+    const groups = new Map<string, G>();
+    const max = scopeMaxScores(from.values());
+    for (const r of list) {
+      if (r.keywords?.is_sensitive) continue;
+      const snap = from.get(r.snapshot_id)!;
+      const s = worldScore(snap.source_id, r.rank, snap.scope, max, CATEGORY_POWER);
+      if (s <= 0) continue;
+      const topicId = r.keywords?.topic_id ?? null;
+      const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;
+      const g = groups.get(key) ?? { key, score: 0, scopes: new Set(), sources: new Set(), keywordId: r.keyword_id, best: 0, topicId };
+      g.score += s;
+      g.scopes.add(snap.scope);
+      g.sources.add(snap.source_id);
+      if (s > g.best) {
+        g.best = s;
+        g.keywordId = r.keyword_id;
+      }
+      groups.set(key, g);
     }
-    groups.set(key, g);
-  }
+    return groups;
+  };
+  const groups = group(rows, snaps);
+  // 직전 수집의 같은 카테고리 순위 (등락 표시용)
+  const prevGroups = prevSnaps.size ? group(await latestShownItems(client, prevSnaps), prevSnaps) : null;
+  const everyGroup = [...groups.values(), ...(prevGroups?.values() ?? [])];
 
   // 이슈 단위 카테고리는 topics, 묶이지 않은 키워드는 keywords에서
-  const topicIds = [...new Set([...groups.values()].map((g) => g.topicId).filter((x): x is number => !!x))];
+  const topicIds = [...new Set(everyGroup.map((g) => g.topicId).filter((x): x is number => !!x))];
   const topics = new Map<number, TopicRow>();
   for (let i = 0; i < topicIds.length; i += 200) {
     const { data } = await client
@@ -279,17 +301,19 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
       .in("id", topicIds.slice(i, i + 200));
     for (const t of (data ?? []) as TopicRow[]) topics.set(t.id, t);
   }
-  const loneIds = [...groups.values()].filter((g) => !g.topicId).map((g) => g.keywordId);
+  const loneIds = [...new Set(everyGroup.filter((g) => !g.topicId).map((g) => g.keywordId))];
   const keywords = new Map<number, KeywordRow>();
   for (let i = 0; i < loneIds.length; i += 200) {
     const { data } = await client.from("keywords").select("id, slug, text, category, topic_id").in("id", loneIds.slice(i, i + 200));
     for (const k of (data ?? []) as KeywordRow[]) keywords.set(k.id, k);
   }
 
-  const top = [...groups.values()]
-    .filter((g) => (g.topicId ? topics.get(g.topicId)?.category : keywords.get(g.keywordId)?.category) === category)
-    .sort((a, b) => b.score - a.score || b.scopes.size - a.scopes.size)
-    .slice(0, limit);
+  const ranked = (gs: Iterable<G>) =>
+    [...gs]
+      .filter((g) => (g.topicId ? topics.get(g.topicId)?.category : keywords.get(g.keywordId)?.category) === category)
+      .sort((a, b) => b.score - a.score || b.scopes.size - a.scopes.size);
+  const top = ranked(groups.values()).slice(0, limit);
+  const prevRank = prevGroups ? new Map(ranked(prevGroups.values()).map((g, i) => [g.key, i + 1])) : null;
   const tops = topAppearances(snaps, rows);
   const terms = commonTerms(snaps, rows);
   // 이슈로 묶인 것도 대표 검색어(원래 검색어 표시용)를 읽어 둔다
@@ -315,6 +339,7 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
       category,
       countryCount: g.scopes.size,
       sourceCount: g.sources.size,
+      change: rankChange(g.key, i + 1, prevRank),
     };
   });
   const collectedAt = [...snaps.values()].map((s) => s.collected_at).sort().at(-1) ?? null;
@@ -388,41 +413,51 @@ export async function getCountryRanking(
   "use cache";
   cacheRankings();
   const client = db();
-  const all = [...(await sharedSnapshots())].filter(([, s]) => s.scope === code);
+  // 출처 하나만 볼 때는 그 출처의 바로 앞 목록과 (위키백과 탭은 전날과) 비교해 등락을 낸다
+  const sets = await sharedSnapshotSets(!!source);
+  const all = [...sets.snaps].filter(([, s]) => s.scope === code);
   const available = [...new Set(all.map(([, s]) => s.source_id))].sort(
     (a, b) => SOURCE_IDS.indexOf(a) - SOURCE_IDS.indexOf(b),
   );
   // 유튜브 탭에는 유튜브 음악 차트도 함께 (유튜브 음악은 따로 탭이 없고 유튜브 안의 음악 카테고리)
   const inSource = (id: SourceId) => id === source || (source === "youtube" && id === "youtube-music");
+  const pick = (m: Map<number, Snap>) =>
+    new Map([...m].filter(([, s]) => s.scope === code && (!source || inSource(s.source_id))));
   const snaps = new Map(source ? all.filter(([, s]) => inSource(s.source_id)) : all);
   if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available, categories: [] as string[] };
 
-  const { data, error } = await client
-    .from("snapshot_items")
-    .select("snapshot_id, rank, keywords(id, slug, text, category, topic_id, is_sensitive)")
-    .in("snapshot_id", [...snaps.keys()])
-    .lte("rank", Math.max(...Object.values(SOURCES).map((s) => s.show)));
-  if (error) throw new Error(`나라별 순위 조회 실패: ${error.message}`);
-
-  const groups = new Map<string, { score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId> }>();
-  for (const r of data ?? []) {
-    const k = r.keywords as unknown as (KeywordRow & { is_sensitive: boolean }) | null;
-    if (!k || k.is_sensitive) continue;
-    const src = snaps.get(r.snapshot_id)!.source_id;
-    const s = itemScore(src, r.rank);
-    if (!s) continue;
-    const key = k.topic_id ? `t${k.topic_id}` : `k${k.id}`;
-    const g = groups.get(key) ?? { score: 0, best: 0, keyword: k, topicId: k.topic_id, sources: new Set<SourceId>() };
-    g.score += s;
-    if (s > g.best) {
-      g.best = s;
-      g.keyword = k;
+  type G = { key: string; score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId> };
+  const scoreOf = async (from: Map<number, Snap>) => {
+    const { data, error } = await client
+      .from("snapshot_items")
+      .select("snapshot_id, rank, keywords(id, slug, text, category, topic_id, is_sensitive)")
+      .in("snapshot_id", [...from.keys()])
+      .lte("rank", Math.max(...Object.values(SOURCES).map((s) => s.show)));
+    if (error) throw new Error(`나라별 순위 조회 실패: ${error.message}`);
+    const groups = new Map<string, G>();
+    for (const r of data ?? []) {
+      const k = r.keywords as unknown as (KeywordRow & { is_sensitive: boolean }) | null;
+      if (!k || k.is_sensitive) continue;
+      const src = from.get(r.snapshot_id)!.source_id;
+      const s = itemScore(src, r.rank);
+      if (!s) continue;
+      const key = k.topic_id ? `t${k.topic_id}` : `k${k.id}`;
+      const g = groups.get(key) ?? { key, score: 0, best: 0, keyword: k, topicId: k.topic_id, sources: new Set<SourceId>() };
+      g.score += s;
+      if (s > g.best) {
+        g.best = s;
+        g.keyword = k;
+      }
+      g.sources.add(src);
+      groups.set(key, g);
     }
-    g.sources.add(src);
-    groups.set(key, g);
-  }
+    return [...groups.values()].sort((a, b) => b.score - a.score);
+  };
   // 카테고리로 거를 때는 자르기 전에 모든 이슈의 카테고리를 알아야 한다
-  const sorted = [...groups.values()].sort((a, b) => b.score - a.score);
+  const sorted = await scoreOf(snaps);
+  // 직전 수집의 같은 목록 (등락 표시용)
+  const prevSnaps = pick(sets.prev);
+  const prevSorted = prevSnaps.size ? await scoreOf(prevSnaps) : null;
   const pool = category ? sorted : sorted.slice(0, limit);
   const topicIds = pool.map((g) => g.topicId).filter((x): x is number => !!x);
   const topics = new Map<number, TopicRow>();
@@ -435,7 +470,9 @@ export async function getCountryRanking(
   }
   // 이 목록에 실제로 이슈가 있는 카테고리 (빈 카테고리 탭을 숨기기 위해). 아직 안 읽은 이슈는 카테고리만 읽는다
   const topicCat = new Map<number, string | null>([...topics].map(([id, t]) => [id, t.category]));
-  const rest = [...new Set(sorted.map((g) => g.topicId).filter((x): x is number => !!x && !topicCat.has(x)))];
+  const rest = [
+    ...new Set([...sorted, ...(prevSorted ?? [])].map((g) => g.topicId).filter((x): x is number => !!x && !topicCat.has(x))),
+  ];
   for (let i = 0; i < rest.length; i += 200) {
     const { data: tc } = await client.from("topics").select("id, category").in("id", rest.slice(i, i + 200));
     for (const t of tc ?? []) topicCat.set(t.id, t.category);
@@ -444,6 +481,9 @@ export async function getCountryRanking(
   const categories = [...new Set(sorted.map(catOf).filter((x): x is string => !!x))];
 
   const top = (category ? pool.filter((g) => catOf(g) === category) : pool).slice(0, limit);
+  const prevRank = prevSorted
+    ? new Map((category ? prevSorted.filter((g) => catOf(g) === category) : prevSorted).map((g, i) => [g.key, i + 1]))
+    : null;
 
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
@@ -461,6 +501,7 @@ export async function getCountryRanking(
       sources: [...g.sources],
       // 나라 페이지는 긴 영상 제목도 보여준다. 대소문자·문장부호만 다르면 같은 것으로 본다
       original: sameWords(g.keyword.text, title) ? undefined : g.keyword.text,
+      change: rankChange(g.key, i + 1, prevRank),
     };
   });
   const collectedAt = [...snaps.values()].map((s) => s.collected_at).sort().at(-1) ?? null;

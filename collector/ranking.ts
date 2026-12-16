@@ -20,7 +20,19 @@ const PAGE = 1000;
 // 소스·지역별 가장 최근 목록. 그 소스가 수집에 실패해도 잠시 동안은 마지막 목록을 그대로 쓴다
 // (1시간 소스는 6시간, 하루 소스인 위키백과는 3일 이내)
 export async function latestSnapshots(db: SupabaseClient): Promise<Map<number, Snap>> {
-  const latest = new Map<string, Snap>();
+  return (await snapshotPairs(db)).latest;
+}
+
+// 순위 등락 비교용 직전 목록 두 가지
+// - previous: 직전 수집 때 화면에 있던 목록들 (가장 최근 수집 시각보다 45분 이상 앞선 시점 기준).
+//   여러 출처를 합친 목록용. 그동안 안 바뀐 출처(하루 단위 위키백과 등)는 지금 목록 그대로라 등락에 섞이지 않는다
+// - previousOwn: 출처마다 바로 앞의 목록 (위키백과는 전날). 한 출처만 보는 목록용
+// 너무 오래전 것은 비교하지 않는다: 1시간 소스 4시간, 하루 소스 2일
+const PREV_MIN_GAP_MS = 45 * 60e3;
+type SnapMap = Map<number, Snap>;
+export async function snapshotPairs(db: SupabaseClient): Promise<{ latest: SnapMap; previous: SnapMap; previousOwn: SnapMap }> {
+  const lists = new Map<string, Snap[]>(); // 출처·지역별, 최신순
+  const maxGap = new Map<SourceId, number>();
   // 소스마다 따로, 페이지를 나눠 읽는다 (한 번에 1000행까지만 오므로)
   for (const [id, src] of Object.entries(SOURCES) as [SourceId, (typeof SOURCES)[SourceId]][]) {
     if (!src.enabled) continue;
@@ -35,14 +47,30 @@ export async function latestSnapshots(db: SupabaseClient): Promise<Map<number, S
         .order("collected_at", { ascending: false })
         .range(from, from + PAGE - 1);
       if (error) throw new Error(`최근 목록 조회 실패: ${error.message}`);
+      maxGap.set(id, Math.max(4, src.intervalHours * 2) * 3600e3);
       for (const s of (data ?? []) as Snap[]) {
         const key = `${s.source_id}|${s.scope}`;
-        if (!latest.has(key)) latest.set(key, s);
+        (lists.get(key) ?? lists.set(key, []).get(key)!).push(s);
       }
       if (!data || data.length < PAGE) break;
     }
   }
-  return new Map([...latest.values()].map((s) => [s.id, s]));
+  const t = (s: Snap) => Date.parse(s.collected_at);
+  const newest = Math.max(...[...lists.values()].map((l) => t(l[0])));
+  const latest: Snap[] = [];
+  const previous: Snap[] = [];
+  const previousOwn: Snap[] = [];
+  for (const l of lists.values()) {
+    const first = l[0];
+    const limit = maxGap.get(first.source_id)!;
+    latest.push(first);
+    const asOf = l.find((s) => t(s) <= newest - PREV_MIN_GAP_MS);
+    if (asOf && newest - t(asOf) <= limit + PREV_MIN_GAP_MS) previous.push(asOf);
+    const own = l.find((s) => t(first) - t(s) >= PREV_MIN_GAP_MS);
+    if (own && t(first) - t(own) <= limit) previousOwn.push(own);
+  }
+  const byId = (list: Snap[]) => new Map(list.map((s) => [s.id, s]));
+  return { latest: byId(latest), previous: byId(previous), previousOwn: byId(previousOwn) };
 }
 
 // 최근 목록의 화면 표시 범위(소스별 show) 안에 있는 항목들

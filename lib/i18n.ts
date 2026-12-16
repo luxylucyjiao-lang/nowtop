@@ -541,6 +541,30 @@ const TIME: Record<Locale, { tag: string; zone: string; zoneName?: boolean }> = 
   fr: { tag: "fr-FR", zone: "Europe/Paris", zoneName: true },
 };
 
+// 하루 단위로 나오는 목록(위키백과: 하루가 끝난 뒤 그날 조회수 순위 공개)은 시각 없이 날짜만.
+// 위키백과의 하루는 UTC 기준이라 날짜도 UTC로 읽는다
+const DAILY: Record<Locale, (day: string) => string> = {
+  en: (d) => `Daily total for ${d}`,
+  ko: (d) => `${d} 하루 집계`,
+  ja: (d) => `${d}の1日集計`,
+  zh: (d) => `${d} 全天统计`,
+  es: (d) => `Total del día ${d}`,
+  pt: (d) => `Total do dia ${d}`,
+  id: (d) => `Total harian ${d}`,
+  de: (d) => `Tageswerte vom ${d}`,
+  fr: (d) => `Total de la journée du ${d}`,
+};
+export function formatDay(iso: string, locale: Locale): string {
+  const t = TIME[locale];
+  const day = new Intl.DateTimeFormat(t.tag, {
+    month: locale === "ko" || locale === "ja" || locale === "zh" ? "long" : "short",
+    day: "numeric",
+    weekday: "short",
+    timeZone: "UTC",
+  }).format(new Date(iso));
+  return DAILY[locale](day);
+}
+
 export function formatTime(iso: string, locale: Locale): string {
   const t = TIME[locale];
   return new Intl.DateTimeFormat(t.tag, {

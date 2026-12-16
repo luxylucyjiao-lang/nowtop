@@ -6,7 +6,7 @@ import { RankList } from "@/components/RankList";
 import { RegionNav } from "@/components/RegionNav";
 import { getCountryRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
-import { DICT, formatTime, type Locale } from "@/lib/i18n";
+import { DICT, formatDay, formatTime, type Locale } from "@/lib/i18n";
 import { countryPath } from "@/lib/paths";
 
 export { countryPath };
@@ -50,7 +50,11 @@ export async function CountryView({
       <section className="px-5 pt-7 pb-2">
         <ListMark label={countryHeading(locale, c.code, source, category)} />
         <h1 className="font-serif text-[28px] leading-[1.3] font-bold">{countryHeading(locale, c.code, source, category)}</h1>
-        {data.collectedAt && <p className="mt-2 text-xs text-faint">{formatTime(data.collectedAt, locale)}</p>}
+        {data.collectedAt && (
+          <p className="mt-2 text-xs text-faint">
+            {source && SOURCES[source].intervalHours >= 24 ? formatDay(data.collectedAt, locale) : formatTime(data.collectedAt, locale)}
+          </p>
+        )}
       </section>
       {twoRows && <Chips chips={tabs} active={source ?? "all"} label={t.platformNav} />}
       <CategoryChips

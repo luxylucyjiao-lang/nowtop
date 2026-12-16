@@ -206,8 +206,27 @@ async function main() {
     }
   }
 
+  // 사이트의 모든 순위 화면을 한꺼번에 새 정보로 (주소·비밀값이 없으면 건너뜀)
+  if (db) await notifySite();
+
   // 전부 실패했을 때만 오류 종료 (GitHub Actions에서 알림)
   if (results.length && results.every((r) => r.status === "failed")) process.exitCode = 1;
+}
+
+async function notifySite() {
+  const site = process.env.SITE_URL?.replace(/\/$/, "");
+  const secret = process.env.REVALIDATE_SECRET;
+  if (!site || !secret || site.includes("localhost")) return;
+  try {
+    const res = await fetch(`${site}/api/revalidate`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${secret}` },
+      signal: AbortSignal.timeout(20_000),
+    });
+    console.log(res.ok ? "사이트 화면 새로 고침 완료" : `사이트 새로 고침 실패: ${res.status}`);
+  } catch (e) {
+    console.log(`사이트 새로 고침 실패: ${e instanceof Error ? e.message : e}`);
+  }
 }
 
 main().catch((e) => {

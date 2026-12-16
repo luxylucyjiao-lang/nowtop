@@ -14,7 +14,9 @@ function db() {
 }
 
 function cacheRankings() {
-  cacheLife({ stale: 300, revalidate: 900, expire: 86400 });
+  // 평소에는 수집기가 끝날 때 /api/revalidate 로 모든 화면을 한꺼번에 새로 고친다.
+  // 아래 시간은 그 신호가 빠졌을 때를 위한 안전장치 (페이지마다 따로 바뀌지 않도록 길게)
+  cacheLife({ stale: 300, revalidate: 3 * 3600, expire: 86400 });
   cacheTag("rankings");
 }
 

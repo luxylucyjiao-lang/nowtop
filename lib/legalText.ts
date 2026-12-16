@@ -14,7 +14,7 @@ export const LEGAL: Record<Locale, Legal> = {
       updated: "최종 수정일",
       sections: [
         ["수집하는 정보", "Nowtop은 회원 가입이 없으며 이름, 이메일 등 개인을 알아볼 수 있는 정보를 받지 않습니다. 광고 추적 도구는 쓰지 않습니다."],
-        ["방문 통계", "방문자 수를 알기 위해 Vercel Web Analytics를 씁니다. 쿠키를 쓰지 않고 개인을 알아보지 않으며, 본 페이지, 들어온 경로(이전 사이트), 국가, 브라우저·기기 종류 같은 정보를 익명으로 모은 합계만 남깁니다."],
+        ["방문 통계", "방문자 수를 알기 위해 Cloudflare Web Analytics를 씁니다. 쿠키를 쓰지 않고 개인을 알아보지 않으며, 본 페이지, 들어온 경로(이전 사이트), 국가, 브라우저·기기 종류 같은 정보를 익명으로 모은 합계만 남깁니다."],
         ["브라우저에 저장하는 것", "고른 언어(쿠키 nowtop-locale, 1년), 밝은/어두운 화면 선택(로컬 저장소), 직전에 보던 목록(세션 저장소)만 이용자의 브라우저에 저장합니다. 화면을 편하게 쓰기 위한 것이며 추적에 쓰지 않습니다. 브라우저 설정에서 언제든 지울 수 있습니다."],
         ["서버 기록", "사이트를 운영하는 호스팅 업체가 보안과 장애 대응을 위해 IP 주소, 브라우저 종류, 접속 시각을 짧은 기간 기록할 수 있습니다."],
         ["외부 링크", "뉴스, 유튜브 등 다른 사이트로 가는 링크를 누르면 그 사이트의 개인정보처리방침이 적용됩니다."],
@@ -41,7 +41,7 @@ export const LEGAL: Record<Locale, Legal> = {
       updated: "Last updated",
       sections: [
         ["What we collect", "Nowtop has no accounts and does not ask for your name, email or any other information that identifies you. We use no ad-tracking tools."],
-        ["Visitor statistics", "To count visits we use Vercel Web Analytics. It uses no cookies and does not identify you; it keeps only anonymous totals such as pages viewed, the referring site, country, and browser and device type."],
+        ["Visitor statistics", "To count visits we use Cloudflare Web Analytics. It uses no cookies and does not identify you; it keeps only anonymous totals such as pages viewed, the referring site, country, and browser and device type."],
         ["What is stored in your browser", "Only your language choice (cookie nowtop-locale, 1 year), your light/dark choice (local storage) and the list you last viewed (session storage). They exist to make the site easier to use and are not used for tracking. You can delete them in your browser settings at any time."],
         ["Server logs", "Our hosting provider may briefly record IP addresses, browser type and access times for security and to fix outages."],
         ["Links to other sites", "When you follow a link to news sites, YouTube or other sites, their own privacy policies apply."],
@@ -68,7 +68,7 @@ export const LEGAL: Record<Locale, Legal> = {
       updated: "最終更新日",
       sections: [
         ["収集する情報", "Nowtopには会員登録がなく、氏名やメールアドレスなど個人を特定できる情報は受け取りません。広告トラッキングツールは使用していません。"],
-        ["アクセス解析", "訪問者数を把握するためにVercel Web Analyticsを使用しています。Cookieは使わず、個人を特定することもありません。閲覧したページ、参照元サイト、国、ブラウザや端末の種類などを匿名の合計として記録するだけです。"],
+        ["アクセス解析", "訪問者数を把握するためにCloudflare Web Analyticsを使用しています。Cookieは使わず、個人を特定することもありません。閲覧したページ、参照元サイト、国、ブラウザや端末の種類などを匿名の合計として記録するだけです。"],
         ["ブラウザに保存するもの", "選んだ言語（Cookie nowtop-locale、1年）、ライト/ダークの選択（ローカルストレージ）、直前に見ていた一覧（セッションストレージ）だけを保存します。サイトを使いやすくするためのもので、追跡には使いません。ブラウザの設定からいつでも削除できます。"],
         ["サーバーの記録", "サイトを運営するホスティング事業者が、セキュリティと障害対応のためにIPアドレス、ブラウザの種類、アクセス日時を短期間記録することがあります。"],
         ["外部リンク", "ニュースやYouTubeなど他のサイトへのリンクを開いた場合は、そのサイトのプライバシーポリシーが適用されます。"],
@@ -95,7 +95,7 @@ export const LEGAL: Record<Locale, Legal> = {
       updated: "最后更新",
       sections: [
         ["我们收集的信息", "Nowtop 没有会员注册，不收集姓名、电子邮箱等可识别个人身份的信息。不使用任何广告追踪工具。"],
-        ["访问统计", "为了解访问量，我们使用 Vercel Web Analytics。它不使用 Cookie，也不识别你的身份，只匿名记录浏览的页面、来源网站、国家、浏览器和设备类型等汇总数据。"],
+        ["访问统计", "为了解访问量，我们使用 Cloudflare Web Analytics。它不使用 Cookie，也不识别你的身份，只匿名记录浏览的页面、来源网站、国家、浏览器和设备类型等汇总数据。"],
         ["保存在浏览器中的内容", "只保存你选择的语言（Cookie nowtop-locale，1年）、浅色/深色模式的选择（本地存储）和上次浏览的榜单（会话存储）。这些只用于方便使用，不用于追踪。你可以随时在浏览器设置中删除。"],
         ["服务器记录", "为保障安全和处理故障，网站的托管服务商可能会短期记录 IP 地址、浏览器类型和访问时间。"],
         ["外部链接", "点击前往新闻网站、YouTube 等其他网站的链接后，将适用该网站的隐私政策。"],
@@ -122,7 +122,7 @@ export const LEGAL: Record<Locale, Legal> = {
       updated: "Última actualización",
       sections: [
         ["Qué recopilamos", "Nowtop no tiene cuentas y no pide tu nombre, correo ni ningún otro dato que te identifique. No usamos herramientas de seguimiento publicitario."],
-        ["Estadísticas de visitas", "Para contar las visitas usamos Vercel Web Analytics. No usa cookies ni te identifica; solo guarda totales anónimos como las páginas vistas, el sitio de procedencia, el país y el tipo de navegador y dispositivo."],
+        ["Estadísticas de visitas", "Para contar las visitas usamos Cloudflare Web Analytics. No usa cookies ni te identifica; solo guarda totales anónimos como las páginas vistas, el sitio de procedencia, el país y el tipo de navegador y dispositivo."],
         ["Qué se guarda en tu navegador", "Solo el idioma elegido (cookie nowtop-locale, 1 año), tu elección de modo claro u oscuro (almacenamiento local) y la última lista que viste (almacenamiento de sesión). Sirven para que el sitio sea más cómodo y no se usan para seguimiento. Puedes borrarlos cuando quieras desde la configuración del navegador."],
         ["Registros del servidor", "Nuestro proveedor de alojamiento puede registrar por poco tiempo la dirección IP, el tipo de navegador y la hora de acceso, por seguridad y para resolver fallos."],
         ["Enlaces a otros sitios", "Si abres un enlace a sitios de noticias, YouTube u otros sitios, se aplica la política de privacidad de cada uno."],
@@ -149,7 +149,7 @@ export const LEGAL: Record<Locale, Legal> = {
       updated: "Última atualização",
       sections: [
         ["O que coletamos", "O Nowtop não tem contas e não pede seu nome, e-mail ou qualquer outra informação que identifique você. Não usamos ferramentas de rastreamento de anúncios."],
-        ["Estatísticas de visitas", "Para contar as visitas usamos o Vercel Web Analytics. Ele não usa cookies nem identifica você; guarda apenas totais anônimos, como páginas vistas, site de origem, país e tipo de navegador e dispositivo."],
+        ["Estatísticas de visitas", "Para contar as visitas usamos o Cloudflare Web Analytics. Ele não usa cookies nem identifica você; guarda apenas totais anônimos, como páginas vistas, site de origem, país e tipo de navegador e dispositivo."],
         ["O que fica salvo no seu navegador", "Apenas o idioma escolhido (cookie nowtop-locale, 1 ano), sua escolha de modo claro ou escuro (armazenamento local) e a última lista que você viu (armazenamento de sessão). Eles servem para facilitar o uso do site e não são usados para rastreamento. Você pode apagá-los a qualquer momento nas configurações do navegador."],
         ["Registros do servidor", "Nosso provedor de hospedagem pode registrar por pouco tempo o endereço IP, o tipo de navegador e o horário de acesso, por segurança e para corrigir falhas."],
         ["Links para outros sites", "Ao abrir um link para sites de notícias, YouTube ou outros sites, vale a política de privacidade de cada um."],
@@ -176,7 +176,7 @@ export const LEGAL: Record<Locale, Legal> = {
       updated: "Terakhir diperbarui",
       sections: [
         ["Data yang kami kumpulkan", "Nowtop tidak memiliki akun dan tidak meminta nama, email, atau informasi lain yang dapat mengidentifikasi Anda. Kami tidak memakai alat pelacak iklan."],
-        ["Statistik kunjungan", "Untuk menghitung kunjungan, kami memakai Vercel Web Analytics. Alat ini tidak memakai cookie dan tidak mengidentifikasi Anda; yang disimpan hanya total anonim seperti halaman yang dilihat, situs asal, negara, serta jenis browser dan perangkat."],
+        ["Statistik kunjungan", "Untuk menghitung kunjungan, kami memakai Cloudflare Web Analytics. Alat ini tidak memakai cookie dan tidak mengidentifikasi Anda; yang disimpan hanya total anonim seperti halaman yang dilihat, situs asal, negara, serta jenis browser dan perangkat."],
         ["Yang disimpan di browser Anda", "Hanya pilihan bahasa (cookie nowtop-locale, 1 tahun), pilihan mode terang/gelap (penyimpanan lokal), dan daftar yang terakhir Anda lihat (penyimpanan sesi). Semua itu hanya untuk kenyamanan dan tidak dipakai untuk pelacakan. Anda bisa menghapusnya kapan saja di pengaturan browser."],
         ["Catatan server", "Penyedia hosting kami dapat mencatat alamat IP, jenis browser, dan waktu akses untuk sementara demi keamanan dan penanganan gangguan."],
         ["Tautan ke situs lain", "Jika Anda membuka tautan ke situs berita, YouTube, atau situs lain, kebijakan privasi situs tersebut yang berlaku."],
@@ -203,7 +203,7 @@ export const LEGAL: Record<Locale, Legal> = {
       updated: "Zuletzt aktualisiert",
       sections: [
         ["Welche Daten wir erheben", "Nowtop hat keine Benutzerkonten und fragt weder nach deinem Namen noch nach deiner E-Mail-Adresse oder anderen Angaben, die dich identifizieren. Wir setzen keine Werbe-Tracking-Werkzeuge ein."],
-        ["Besucherstatistik", "Um Besuche zu zählen, nutzen wir Vercel Web Analytics. Es setzt keine Cookies und identifiziert dich nicht; gespeichert werden nur anonyme Summen wie aufgerufene Seiten, verweisende Website, Land sowie Browser- und Gerätetyp."],
+        ["Besucherstatistik", "Um Besuche zu zählen, nutzen wir Cloudflare Web Analytics. Es setzt keine Cookies und identifiziert dich nicht; gespeichert werden nur anonyme Summen wie aufgerufene Seiten, verweisende Website, Land sowie Browser- und Gerätetyp."],
         ["Was in deinem Browser gespeichert wird", "Nur deine Sprachwahl (Cookie nowtop-locale, 1 Jahr), deine Wahl zwischen hellem und dunklem Modus (lokaler Speicher) und die zuletzt angesehene Liste (Sitzungsspeicher). Sie dienen nur der Bedienung und werden nicht zum Tracking verwendet. Du kannst sie jederzeit in den Browsereinstellungen löschen."],
         ["Server-Protokolle", "Unser Hosting-Anbieter kann zur Sicherheit und zur Behebung von Störungen IP-Adressen, Browsertyp und Zugriffszeit für kurze Zeit protokollieren."],
         ["Links zu anderen Websites", "Wenn du einem Link zu Nachrichtenseiten, YouTube oder anderen Websites folgst, gilt deren Datenschutzerklärung."],
@@ -230,7 +230,7 @@ export const LEGAL: Record<Locale, Legal> = {
       updated: "Dernière mise à jour",
       sections: [
         ["Ce que nous collectons", "Nowtop n'a pas de comptes et ne demande ni votre nom, ni votre adresse e-mail, ni aucune autre information permettant de vous identifier. Nous n'utilisons aucun outil de suivi publicitaire."],
-        ["Statistiques de visite", "Pour compter les visites, nous utilisons Vercel Web Analytics. Il n'utilise pas de cookies et ne vous identifie pas ; il ne conserve que des totaux anonymes comme les pages vues, le site de provenance, le pays et le type de navigateur et d'appareil."],
+        ["Statistiques de visite", "Pour compter les visites, nous utilisons Cloudflare Web Analytics. Il n'utilise pas de cookies et ne vous identifie pas ; il ne conserve que des totaux anonymes comme les pages vues, le site de provenance, le pays et le type de navigateur et d'appareil."],
         ["Ce qui est enregistré dans votre navigateur", "Uniquement la langue choisie (cookie nowtop-locale, 1 an), votre choix entre mode clair et sombre (stockage local) et la dernière liste consultée (stockage de session). Ils servent seulement au confort d'utilisation et ne sont pas utilisés pour le suivi. Vous pouvez les supprimer à tout moment dans les réglages de votre navigateur."],
         ["Journaux du serveur", "Notre hébergeur peut enregistrer brièvement l'adresse IP, le type de navigateur et l'heure d'accès, pour la sécurité et la résolution des pannes."],
         ["Liens vers d'autres sites", "Lorsque vous suivez un lien vers des sites d'actualité, YouTube ou d'autres sites, leur propre politique de confidentialité s'applique."],

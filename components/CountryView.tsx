@@ -59,6 +59,7 @@ export async function CountryView({
         allHref={countryPath(locale, c.code, source)}
         hrefFor={(slug) => countryPath(locale, c.code, source, slug)}
         variant={twoRows ? "text" : "tabs"}
+        only={data.categories}
       />
       {data.items.length ? (
         <RankList items={data.items} locale={locale} firstScreen={LIMITS.country} summaries={3} mode="country" />

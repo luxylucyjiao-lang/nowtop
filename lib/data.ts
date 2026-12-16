@@ -383,7 +383,7 @@ export async function getCountryRanking(
     (a, b) => SOURCE_IDS.indexOf(a) - SOURCE_IDS.indexOf(b),
   );
   const snaps = new Map(source ? all.filter(([, s]) => s.source_id === source) : all);
-  if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available };
+  if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available, categories: [] as string[] };
 
   const { data, error } = await client
     .from("snapshot_items")
@@ -421,11 +421,17 @@ export async function getCountryRanking(
       .in("id", topicIds.slice(i, i + 200));
     for (const t of (tp ?? []) as TopicRow[]) topics.set(t.id, t);
   }
-  const top = (
-    category
-      ? pool.filter((g) => ((g.topicId && topics.get(g.topicId)?.category) || g.keyword.category) === category)
-      : pool
-  ).slice(0, limit);
+  // 이 목록에 실제로 이슈가 있는 카테고리 (빈 카테고리 탭을 숨기기 위해). 아직 안 읽은 이슈는 카테고리만 읽는다
+  const topicCat = new Map<number, string | null>([...topics].map(([id, t]) => [id, t.category]));
+  const rest = [...new Set(sorted.map((g) => g.topicId).filter((x): x is number => !!x && !topicCat.has(x)))];
+  for (let i = 0; i < rest.length; i += 200) {
+    const { data: tc } = await client.from("topics").select("id, category").in("id", rest.slice(i, i + 200));
+    for (const t of tc ?? []) topicCat.set(t.id, t.category);
+  }
+  const catOf = (g: (typeof sorted)[number]) => (g.topicId && topicCat.get(g.topicId)) || g.keyword.category;
+  const categories = [...new Set(sorted.map(catOf).filter((x): x is string => !!x))];
+
+  const top = (category ? pool.filter((g) => catOf(g) === category) : pool).slice(0, limit);
 
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
@@ -446,7 +452,7 @@ export async function getCountryRanking(
     };
   });
   const collectedAt = [...snaps.values()].map((s) => s.collected_at).sort().at(-1) ?? null;
-  return { collectedAt, items, available };
+  return { collectedAt, items, available, categories };
 }
 
 export type Appearance = { scope: string; source: SourceId; rank: number };

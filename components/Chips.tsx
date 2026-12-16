@@ -69,17 +69,21 @@ export function CategoryChips({
   allHref = `/${locale}`,
   hrefFor = (slug) => `/${locale}/category/${slug}`,
   variant = "tabs",
+  only,
 }: {
   locale: Locale;
   active: string;
   allHref?: string;
   hrefFor?: (slug: string) => string;
   variant?: "tabs" | "text";
+  // 주면 이 카테고리만 보여 준다 (지금 목록에 이슈가 있는 것만). 지금 고른 카테고리는 비어 있어도 남긴다
+  only?: string[];
 }) {
   const t = DICT[locale];
+  const shown = only ? CATEGORY_PAGES.filter((c) => only.includes(c.slug) || c.slug === active) : CATEGORY_PAGES;
   const chips: Chip[] = [
     { key: "all", label: t.allCategories, href: allHref },
-    ...CATEGORY_PAGES.map((c) => ({ key: c.slug, label: c.name[locale], href: hrefFor(c.slug) })),
+    ...shown.map((c) => ({ key: c.slug, label: c.name[locale], href: hrefFor(c.slug) })),
   ];
   return <Chips chips={chips} active={active} label={t.categoryNav} variant={variant} />;
 }

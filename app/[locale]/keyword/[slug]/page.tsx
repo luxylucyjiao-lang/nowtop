@@ -18,6 +18,7 @@ import { BackLink } from "@/components/BackNav";
 import { DetailNav } from "@/components/DetailNav";
 import { RegionTabs } from "@/components/RegionTabs";
 import { ShareBar } from "@/components/ShareBar";
+import { OriginalSearch, SearchLinks } from "@/components/SearchLinks";
 import { QUICK_COUNTRIES } from "@/components/RegionNav";
 import { getTopCountries, getTopSlugs, getTopicDetail } from "@/lib/data";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
@@ -70,15 +71,17 @@ async function Detail({ params }: { params: Props["params"] }) {
         <h1 className="font-serif text-[30px] leading-[1.3] font-bold">{d.title}</h1>
         <p className="mt-2 text-[13px] text-faint">
           {[d.englishName && d.englishName !== d.title ? d.englishName : null, t.searchedIn(d.countryCount)].filter(Boolean).join(" · ")}
+          <OriginalSearch locale={locale} title={d.title} hits={d.hits} prefix=" · " />
         </p>
       </div>
 
       {d.summary && (
         <>
           <p className="px-5 pt-6 font-serif text-[17px] leading-[1.9]">{d.summary}</p>
-          <p className="px-5 pt-3 pb-2 text-xs text-faint">{d.news.length ? t.aiNote : t.aiNoteNoNews}</p>
+          <p className="px-5 pt-3 text-xs text-faint">{d.news.length ? t.aiNote : t.aiNoteNoNews}</p>
         </>
       )}
+      <SearchLinks locale={locale} title={d.title} hits={d.hits} />
 
       {d.news.length > 0 && (
         <section className="mx-5 mt-6 border-t border-line pt-5">

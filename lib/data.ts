@@ -492,10 +492,12 @@ export async function getTopicDetail(slug: string, locale: Locale) {
 
   const snaps = await latestSnapshots(client);
   const appearances: Appearance[] = [];
+  // '직접 검색하기'용: 각 출처에서 실제로 뜬 것 (영상 주소, 위키백과 문서 주소, 검색어 원문)
+  const hits: { scope: string; source: SourceId; rank: number; url: string | null; project: string | null; term: string }[] = [];
   if (ids.length && snaps.size) {
     const { data: items } = await client
       .from("snapshot_items")
-      .select("snapshot_id, rank")
+      .select("snapshot_id, rank, url, extra, keywords(text)")
       .in("keyword_id", ids)
       .in("snapshot_id", [...snaps.keys()]);
     const seen = new Set<string>();
@@ -506,8 +508,14 @@ export async function getTopicDetail(slug: string, locale: Locale) {
       if (seen.has(key)) continue;
       seen.add(key);
       appearances.push({ scope: s.scope, source: s.source_id, rank: r.rank });
+      const extra = (r.extra ?? {}) as { project?: string };
+      const kw = r.keywords as unknown as { text: string } | null;
+      hits.push({ scope: s.scope, source: s.source_id, rank: r.rank, url: r.url, project: extra.project ?? null, term: kw?.text ?? "" });
     }
-    appearances.sort((a, b) => a.rank - b.rank || SOURCES[b.source].weight - SOURCES[a.source].weight);
+    const order = (a: { rank: number; source: SourceId }, b: { rank: number; source: SourceId }) =>
+      a.rank - b.rank || SOURCES[b.source].weight - SOURCES[a.source].weight;
+    appearances.sort(order);
+    hits.sort(order);
   }
 
   const news: NewsItem[] = [];
@@ -537,6 +545,7 @@ export async function getTopicDetail(slug: string, locale: Locale) {
     category: topic?.category ?? keywords[0]?.category ?? null,
     countryCount: new Set(appearances.map((a) => a.scope)).size,
     appearances,
+    hits,
     news,
     terms,
   };

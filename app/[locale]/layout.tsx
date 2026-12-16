@@ -5,6 +5,7 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 // 이슈 이름·제목용 명조체 (Noto Serif KR, SIL 오픈 폰트 라이선스)
 import "@fontsource/noto-serif-kr/700.css";
 import "@fontsource/noto-serif-kr/900.css";
+import { Analytics } from "@vercel/analytics/next";
 import Script from "next/script";
 import { notFound } from "next/navigation";
 import { LOCALES } from "@/config/limits";
@@ -46,6 +47,8 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[lo
           <main>{children}</main>
           <Footer locale={locale} />
         </div>
+        {/* 방문자 통계 (Vercel Web Analytics): 쿠키 없이 페이지 조회 수만 센다. Vercel에 배포했을 때만 동작 */}
+        <Analytics />
       </body>
     </html>
   );

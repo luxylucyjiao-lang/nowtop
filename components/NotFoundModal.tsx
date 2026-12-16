@@ -42,7 +42,7 @@ export function NotFoundModal({ home, title, body, after, goNow }: {
       <h1 id="nf-title" className="font-serif text-[22px] font-bold">{title}</h1>
       <p className="mt-2 text-[15px] leading-relaxed text-muted">{body}</p>
       <p className="mt-4 text-[13px] text-faint" aria-live="polite">{after.replace("{n}", String(left))}</p>
-      <Link href={home} replace className="mt-4 inline-block rounded-full border border-line px-4 py-1.5 text-[14px] hover:border-faint">
+      <Link href={home} replace className="mt-4 inline-block text-[14px] underline underline-offset-4 hover:text-muted">
         {goNow}
       </Link>
     </dialog>

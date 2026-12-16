@@ -1,4 +1,4 @@
-// 상세 페이지 '직접 검색하기': 이슈를 바깥 포털에서 바로 찾아볼 수 있는 글자 버튼 (로고 없이, 새 탭)
+// 상세 페이지 '직접 검색하기': 이슈를 바깥 포털에서 바로 찾아볼 수 있는 글자 링크 (로고·알약 버튼 없이 사이트의 다른 탭처럼 글자만, 새 탭)
 // 순서: ① 이 이슈가 실제로 뜬 플랫폼 (순위 높은 순) ② 사용자 언어의 지역 포털 ③ 나머지 공통 버튼
 // 가능하면 검색 대신 원본으로 바로 보낸다: 유튜브는 그 영상, 위키백과는 사용자 언어판에서 뜬 그 문서
 import { getCountry } from "@/config/countries";
@@ -79,7 +79,7 @@ export function buildSearchButtons(locale: Locale, title: string, hits: Hit[]): 
 export function SearchLinks({ locale, title, hits }: { locale: Locale; title: string; hits: Hit[] }) {
   const buttons = buildSearchButtons(locale, title, hits);
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2.5 px-5 pt-4">
+    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2 px-5 pt-4">
       <span className="mr-1 text-xs text-muted">{TEXT[locale].heading}</span>
       {buttons.map((b) => (
         <a
@@ -87,7 +87,7 @@ export function SearchLinks({ locale, title, hits }: { locale: Locale; title: st
           href={b.href}
           target="_blank"
           rel={REL}
-          className="rounded-full border border-line px-3 py-1 text-[13px] text-fg hover:border-faint hover:bg-line/40"
+          className="whitespace-nowrap text-[14px] text-fg underline-offset-4 hover:underline"
         >
           {b.label} <span aria-hidden="true" className="text-faint">↗</span>
         </a>
@@ -103,7 +103,7 @@ export function OriginalSearch({ locale, title, hits, prefix = "" }: { locale: L
   return (
     <>
       {prefix}
-      <a href={google(term)} target="_blank" rel={REL} title={term} className="underline underline-offset-[3px] hover:text-fg">
+      <a href={google(term)} target="_blank" rel={REL} title={term} className="whitespace-nowrap underline underline-offset-[3px] hover:text-fg">
         {TEXT[locale].original} ↗
       </a>
     </>

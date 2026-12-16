@@ -51,7 +51,8 @@ function shareUrl(net: Net, url: string, text: string) {
 }
 
 const noop = () => () => {};
-const btn = "rounded-full border border-line px-3 py-1.5 text-[13px] text-muted hover:border-fg hover:text-fg";
+// 사이트의 다른 탭·링크처럼 글자만 (알약 버튼 없이)
+const btn = "text-[14px] text-muted underline-offset-4 hover:text-fg hover:underline";
 
 export function ShareBar({ locale, title, labels }: { locale: Locale; title: string; labels: { share: string; copyLink: string; copied: string } }) {
   // 주소와 기기 공유 기능은 브라우저에서만 알 수 있다
@@ -62,7 +63,7 @@ export function ShareBar({ locale, title, labels }: { locale: Locale; title: str
   return (
     <section className="mx-5 mt-8 border-t border-line pt-5">
       <h2 className="mb-3 text-[13px] font-semibold">{labels.share}</h2>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
         {canNative && (
           <button type="button" className={btn} onClick={() => navigator.share({ title: text, url }).catch(() => {})}>
             {labels.share}

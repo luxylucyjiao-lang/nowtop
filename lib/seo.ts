@@ -17,7 +17,7 @@ export function languages(path: (locale: string) => string): Record<string, stri
 export const VERIFY = {
   google: "",
   bing: "",
-  naver: "",
+  naver: "9d5c52f6ee35a27f5cebdede7941bd10d03ea791",
   yandex: "",
   daum: "",
 };

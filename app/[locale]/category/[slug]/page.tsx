@@ -5,11 +5,12 @@ import { Suspense } from "react";
 import { CATEGORY_PAGES, CategoryChips, Chips } from "@/components/Chips";
 import { RankList } from "@/components/RankList";
 import { RegionNav } from "@/components/RegionNav";
-import { LIMITS, LOCALES } from "@/config/limits";
+import { LIMITS } from "@/config/limits";
 import { getCategoryRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
 import { DICT, formatTime, hasLocale, type Locale } from "@/lib/i18n";
 import { TREND, worldKindTabs } from "@/lib/trendText";
+import { languages } from "@/lib/seo";
 
 // 카테고리별 전 세계 순위: /ko/category/sports
 type Props = PageProps<"/[locale]/category/[slug]">;
@@ -31,7 +32,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: t.categoryHeading(c.name[locale]),
     description: top.length ? t.metaCategory(c.name[locale], top) : undefined,
-    alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((l) => [l, path(l)])) },
+    alternates: { canonical: path(locale), languages: languages((l) => path(l)) },
   };
 }
 

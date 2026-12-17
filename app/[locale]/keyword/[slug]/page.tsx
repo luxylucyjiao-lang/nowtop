@@ -5,6 +5,8 @@ import { Suspense } from "react";
 import { TRENDING, getRegion, portalsFor } from "@/config/countries";
 import { MUSIC_CHARTS, isSearch, isTrend, type SourceId } from "@/config/sources";
 import { TREND } from "@/lib/trendText";
+import { SITE, languages } from "@/lib/seo";
+import { JsonLd } from "@/components/JsonLd";
 
 // "○○ 위키백과 1위"를 누르면 그 나라의 위키백과 순위 탭으로 바로 간다 (종합 탭은 순위가 달라 헷갈림).
 // 출처가 하나뿐인 나라는 플랫폼 탭이 없으므로 나라 페이지로
@@ -16,7 +18,6 @@ function sourceHref(locale: string, scope: string, source: string) {
     return MUSIC_CHARTS.includes(source as SourceId) ? `${base}/${TRENDING}/music` : `${base}/${TRENDING}`;
   return list.length > 1 && list.includes(source) ? `${base}/${source}` : base;
 }
-import { LOCALES } from "@/config/limits";
 import { SOURCES } from "@/config/sources";
 import { categoryName } from "@/components/RankList";
 import { BackLink } from "@/components/BackNav";
@@ -47,6 +48,19 @@ const SERIES: Record<Locale, { entries: string; partOf: string }> = {
   fr: { entries: "Dans cette saga", partOf: "Saga" },
 };
 
+// 지금 어느 목록에도 없는 지난 이슈 (페이지는 계속 열린다)
+const PAST: Record<Locale, (date: string) => string> = {
+  ko: (d) => `지금은 순위에 없습니다 · 마지막으로 뜬 때 ${d}`,
+  en: (d) => `Not trending right now · last seen ${d}`,
+  ja: (d) => `現在はランキング外 · 最後に話題になった日 ${d}`,
+  zh: (d) => `目前不在榜单上 · 最后上榜 ${d}`,
+  es: (d) => `Ahora no está en tendencia · visto por última vez el ${d}`,
+  pt: (d) => `Fora das tendências agora · visto pela última vez em ${d}`,
+  id: (d) => `Sedang tidak tren · terakhir terlihat ${d}`,
+  de: (d) => `Derzeit nicht im Trend · zuletzt gesehen am ${d}`,
+  fr: (d) => `Pas en tendance actuellement · vu pour la dernière fois le ${d}`,
+};
+
 function decode(s: string) {
   try {
     return s.includes("%") ? decodeURIComponent(s) : s;
@@ -69,9 +83,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: d.title,
     description: d.summary ?? (d.countryCount ? DICT[locale].searchedIn(d.countryCount) : d.title),
-    alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((x) => [x, path(x)])) },
-    // 한 곳에서만 잠깐 뜬 키워드는 검색엔진 색인에서 제외 (얇은 페이지 방지)
-    robots: d.appearances.length < 2 ? { index: false } : undefined,
+    alternates: { canonical: path(locale), languages: languages((x) => path(x)) },
+    // 설명 없는 페이지, 한 곳에서만 잠깐 뜬 이슈는 검색엔진 색인에서 제외 (얇은 페이지 방지). 사람은 그대로 볼 수 있다
+    robots: d.indexable ? undefined : { index: false },
   };
 }
 
@@ -95,6 +109,18 @@ async function Detail({ params }: { params: Props["params"] }) {
   const cat = categoryName(d.category, locale);
   return (
     <article>
+      {/* 홈 › (시리즈 ›) 이 이슈 경로 */}
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { name: t.backToWorld, url: `${SITE}/${locale}` },
+            ...(d.series ? [{ name: d.series.title, url: `${SITE}/${locale}/keyword/${encodeURIComponent(d.series.slug)}` }] : []),
+            { name: d.title, url: `${SITE}/${locale}/keyword/${encodeURIComponent(d.slug)}` },
+          ].map((x, i) => ({ "@type": "ListItem", position: i + 1, name: x.name, item: x.url })),
+        }}
+      />
       <div className="px-5 pt-4">
         {(cat || d.series) && (
         <div className="mb-2 text-xs text-faint">
@@ -117,6 +143,11 @@ async function Detail({ params }: { params: Props["params"] }) {
         </p>
       </div>
 
+      {d.appearances.length === 0 && d.lastSeen && (
+        <p className="px-5 pt-4 text-[13px] text-muted">
+          {PAST[locale](new Date(d.lastSeen).toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }))}
+        </p>
+      )}
       {d.summary && (
         <>
           <p className="px-5 pt-6 font-serif text-[17px] leading-[1.9]">{d.summary}</p>

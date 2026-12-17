@@ -4,9 +4,9 @@ import type { MetadataRoute } from "next";
 import { CATEGORY_SLUGS } from "@/config/categories";
 import { REGION_CODES, portalsFor } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
-import { getTopSlugs } from "@/lib/data";
+import { getLatestComputedAt, getTopSlugs } from "@/lib/data";
+import { SITE, languages } from "@/lib/seo";
 
-const SITE = (process.env.SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const TOP_TOPICS = 200;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -35,12 +35,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })),
   ];
 
+  // 매시간 바뀌는 화면은 마지막 순위 계산 시각을 바뀐 시각으로 알린다 (검색봇이 바뀐 곳만 다시 보게)
+  const updated = await getLatestComputedAt();
   return paths.flatMap(({ path, freq, priority }) =>
     LOCALES.map((l) => ({
       url: `${SITE}/${l}${path}`,
+      ...(freq === "hourly" && updated ? { lastModified: updated } : {}),
       changeFrequency: freq,
       priority,
-      alternates: { languages: Object.fromEntries(LOCALES.map((x) => [x, `${SITE}/${x}${path}`])) },
+      alternates: { languages: languages((x) => `${SITE}/${x}${path}`) },
     })),
   );
 }

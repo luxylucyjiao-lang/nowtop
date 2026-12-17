@@ -436,6 +436,14 @@ export async function getTopCountries(limit: number): Promise<string[]> {
     .map(([code]) => code);
 }
 
+// 마지막 종합 순위 계산 시각 (사이트 지도의 바뀐 시각)
+export async function getLatestComputedAt(): Promise<string | null> {
+  "use cache";
+  cacheRankings();
+  const { data } = await db().from("global_rankings").select("computed_at").order("computed_at", { ascending: false }).limit(1);
+  return (data?.[0]?.computed_at as string | undefined) ?? null;
+}
+
 // 최신 종합 순위 상위 이슈의 주소 (페이지 미리 만들기용)
 export async function getTopSlugs(limit: number): Promise<string[]> {
   "use cache";
@@ -602,6 +610,8 @@ export async function getTopicDetail(slug: string, locale: Locale) {
   // 시리즈: 이 이슈의 하위 항목들(이 이슈가 시리즈일 때)과 상위 시리즈(이 이슈가 한 편일 때)
   const children: { slug: string; title: string; summary: string | null }[] = [];
   let series: { slug: string; title: string } | null = null;
+  let lastSeen: string | null = null;
+  let everRanked = false; // 전 세계 순위에 오른 적이 있는지 (검색엔진에 낼 만한 이슈인지)
   if (topic) {
     const { data: kids, error: kidsError } = await client
       .from("topics")
@@ -614,7 +624,10 @@ export async function getTopicDetail(slug: string, locale: Locale) {
         const l = localize(k, locale);
         children.push({ slug: k.slug, title: l.title || k.name, summary: l.summary });
       }
-    const { data: self } = await client.from("topics").select("parent_id").eq("id", topic.id).maybeSingle();
+    const { data: self } = await client.from("topics").select("parent_id, last_seen_at").eq("id", topic.id).maybeSingle();
+    lastSeen = (self?.last_seen_at as string | null) ?? null;
+    const { data: ranked } = await client.from("global_rankings").select("rank").eq("topic_id", topic.id).limit(1);
+    everRanked = !!ranked?.length;
     if (self?.parent_id) {
       const { data: p } = await client
         .from("topics")
@@ -694,5 +707,9 @@ export async function getTopicDetail(slug: string, locale: Locale) {
     terms,
     children,
     series,
+    lastSeen,
+    // 검색엔진에 내는 페이지: AI 설명이 있고 지금 2곳 이상에서 떴거나 전 세계 순위에 오른 적이 있는 것,
+    // 또는 하위 항목이 2개 이상인 시리즈 (시리즈는 설명 대신 항목 목록이 내용이다)
+    indexable: (!!loc.summary && (appearances.length >= 2 || everRanked)) || children.length >= 2,
   };
 }

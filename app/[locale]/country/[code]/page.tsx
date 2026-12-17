@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { locale as rootLocale } from "next/root-params";
 import { Suspense } from "react";
 import { REGION_CODES, isLite, getRegion } from "@/config/countries";
-import { LOCALES } from "@/config/limits";
 import { CountryView, countryTopTitles } from "@/components/CountryView";
 import { RegionTabs } from "@/components/RegionTabs";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
+import { languages } from "@/lib/seo";
 
 type Props = PageProps<"/[locale]/country/[code]">;
 
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: DICT[locale].countryHeading(c.name[locale]),
     description: top.length ? DICT[locale].metaCountry(c.name[locale], top) : undefined,
-    alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((l) => [l, path(l)])) },
+    alternates: { canonical: path(locale), languages: languages((l) => path(l)) },
   };
 }
 

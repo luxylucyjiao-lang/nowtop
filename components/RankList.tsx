@@ -4,6 +4,8 @@ import { getRegion } from "@/config/countries";
 import { SOURCES } from "@/config/sources";
 import type { RankItem } from "@/lib/data";
 import { DICT, type Locale } from "@/lib/i18n";
+import { SITE } from "@/lib/seo";
+import { JsonLd } from "./JsonLd";
 
 // 시리즈로 묶인 이슈: 지금 뜬 하위 항목 줄의 앞말
 const PARTS: Record<Locale, string> = { ko: "지금 뜬 것", en: "Trending now", ja: "いま話題", zh: "正在热门", es: "En tendencia", pt: "Em alta", id: "Sedang tren", de: "Gerade gefragt", fr: "En vogue" };
@@ -126,6 +128,20 @@ export function RankList({
   const tail = items.slice(firstScreen);
   return (
     <>
+      {/* 순위 목록임을 검색엔진에 알린다 (상위 20개) */}
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "ItemList",
+          itemListOrder: "https://schema.org/ItemListOrderAscending",
+          itemListElement: items.slice(0, 20).map((it) => ({
+            "@type": "ListItem",
+            position: it.rank,
+            name: it.title,
+            url: `${SITE}/${locale}/keyword/${encodeURIComponent(it.slug)}`,
+          })),
+        }}
+      />
       <ol>
         {head.map((it) => (
           <Row key={it.slug} item={it} locale={locale} withSummary={it.rank <= summaries} mode={mode} asOf={asOf} />

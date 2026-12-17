@@ -1,15 +1,15 @@
 // 개인정보처리방침·이용약관 공통 화면
 import type { Metadata } from "next";
-import { LOCALES } from "@/config/limits";
 import { LEGAL, LEGAL_UPDATED, YOUTUBE } from "@/lib/legalText";
 import type { Locale } from "@/lib/i18n";
+import { languages } from "@/lib/seo";
 
 type Kind = "privacy" | "terms";
 
 export function legalMetadata(locale: Locale, kind: Kind): Metadata {
   return {
     title: LEGAL[locale][kind].title,
-    alternates: { canonical: `/${locale}/${kind}`, languages: Object.fromEntries(LOCALES.map((l) => [l, `/${l}/${kind}`])) },
+    alternates: { canonical: `/${locale}/${kind}`, languages: languages((l) => `/${l}/${kind}`) },
   };
 }
 

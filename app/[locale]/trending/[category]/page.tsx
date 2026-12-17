@@ -6,10 +6,11 @@ import { CATEGORY_PAGES, CategoryChips, Chips, findCategory } from "@/components
 import { ListMark } from "@/components/BackNav";
 import { RankList } from "@/components/RankList";
 import { RegionNav } from "@/components/RegionNav";
-import { LIMITS, LOCALES } from "@/config/limits";
+import { LIMITS } from "@/config/limits";
 import { getTrendRanking } from "@/lib/data";
 import { formatTime, hasLocale, type Locale } from "@/lib/i18n";
 import { TREND, worldKindTabs } from "@/lib/trendText";
+import { languages } from "@/lib/seo";
 
 // 카테고리별 전 세계 트렌드 콘텐츠: /ko/trending/music
 type Props = PageProps<"/[locale]/trending/[category]">;
@@ -31,7 +32,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: top.length ? x.meta(top) : undefined,
     // 비어 있는 카테고리는 검색엔진에 넣지 않는다
     robots: data.items.length ? undefined : { index: false },
-    alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((l) => [l, path(l)])) },
+    alternates: { canonical: path(locale), languages: languages((l) => path(l)) },
   };
 }
 

@@ -11,6 +11,7 @@ import { Header } from "@/components/Header";
 import { NavTracker } from "@/components/BackNav";
 import { THEME_INIT } from "@/components/ThemeToggle";
 import { DICT, hasLocale, SITE_NAME } from "@/lib/i18n";
+import { VERIFY } from "@/lib/seo";
 import "../globals.css";
 
 const serif = Noto_Serif_KR({ weight: ["700", "900"], subsets: ["latin"], display: "swap", variable: "--font-serif-kr" });
@@ -26,6 +27,15 @@ export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Pr
     metadataBase: new URL(process.env.SITE_URL ?? "http://localhost:3000"),
     title: { default: `${SITE_NAME} — ${t.tagline}`, template: `%s — ${SITE_NAME}` },
     description: t.tagline,
+    // 포털 소유 확인 코드 (lib/seo.ts VERIFY, 비어 있는 것은 넣지 않는다)
+    verification: {
+      ...(VERIFY.google ? { google: VERIFY.google } : {}),
+      ...(VERIFY.yandex ? { yandex: VERIFY.yandex } : {}),
+      other: {
+        ...(VERIFY.bing ? { "msvalidate.01": VERIFY.bing } : {}),
+        ...(VERIFY.naver ? { "naver-site-verification": VERIFY.naver } : {}),
+      },
+    },
   };
 }
 

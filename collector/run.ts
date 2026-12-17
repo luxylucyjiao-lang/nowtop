@@ -21,6 +21,7 @@ import { translateTopics } from "./ai/translate";
 import { processPendingKeywords } from "./ai/process";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
+import { pingIndexNow } from "./indexnow";
 import { computeGlobalRanking } from "./ranking";
 import { adminClient, finishRun, lastOkRunAt, saveList, startRun, type RankedItem } from "./store";
 import { baidu } from "./sources/baidu";
@@ -249,13 +250,13 @@ async function main() {
   }
 
   // 사이트의 모든 순위 화면을 한꺼번에 새 정보로 (주소·비밀값이 없으면 건너뜀)
-  if (db) await notifySite();
+  if (db) await notifySite(db);
 
   // 전부 실패했을 때만 오류 종료 (GitHub Actions에서 알림)
   if (results.length && results.every((r) => r.status === "failed")) process.exitCode = 1;
 }
 
-async function notifySite() {
+async function notifySite(db: ReturnType<typeof adminClient>) {
   const site = process.env.SITE_URL?.replace(/\/$/, "");
   const secret = process.env.REVALIDATE_SECRET;
   if (!site || !secret || site.includes("localhost")) return;
@@ -267,6 +268,11 @@ async function notifySite() {
     });
     console.log(res.ok ? "사이트 화면 새로 고침 완료" : `사이트 새로 고침 실패: ${res.status}`);
     if (res.ok) await warmPages(site);
+    // 바뀐 주소를 Bing·네이버 등에 알린다 (실패해도 상관없다)
+    if (res.ok)
+      await pingIndexNow(db, site)
+        .then((n) => console.log(`IndexNow: 주소 ${n}개 알림`))
+        .catch((e) => console.log(`IndexNow 실패: ${e instanceof Error ? e.message : e}`));
   } catch (e) {
     console.log(`사이트 새로 고침 실패: ${e instanceof Error ? e.message : e}`);
   }

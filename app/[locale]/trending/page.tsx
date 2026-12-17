@@ -6,10 +6,11 @@ import { ListMark } from "@/components/BackNav";
 import { ContinentLinks } from "@/components/ContinentLinks";
 import { RankList } from "@/components/RankList";
 import { RegionNav } from "@/components/RegionNav";
-import { LIMITS, LOCALES } from "@/config/limits";
+import { LIMITS } from "@/config/limits";
 import { getTrendRanking } from "@/lib/data";
 import { DICT, formatTime, hasLocale } from "@/lib/i18n";
 import { TREND, worldKindTabs } from "@/lib/trendText";
+import { languages } from "@/lib/seo";
 
 // 전 세계 트렌드 콘텐츠: 유튜브 인기 영상·유튜브 음악·애플 뮤직 차트 (검색 순위와 따로 계산)
 export async function generateMetadata({ params }: PageProps<"/[locale]/trending">): Promise<Metadata> {
@@ -21,7 +22,7 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/trending
   return {
     title: `${x.heading[0]} ${x.heading[1]}`,
     description: top.length ? x.meta(top) : undefined,
-    alternates: { canonical: `/${locale}/trending`, languages: Object.fromEntries(LOCALES.map((l) => [l, `/${l}/trending`])) },
+    alternates: { canonical: `/${locale}/trending`, languages: languages((l) => `/${l}/trending`) },
   };
 }
 

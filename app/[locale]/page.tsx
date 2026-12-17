@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { LIMITS, LOCALES } from "@/config/limits";
+import { LIMITS } from "@/config/limits";
 import { CategoryChips, Chips } from "@/components/Chips";
 import { Highlights } from "@/components/Highlights";
 import { RankList } from "@/components/RankList";
@@ -11,6 +11,9 @@ import { ListMark } from "@/components/BackNav";
 import { ContinentLinks } from "@/components/ContinentLinks";
 import { DICT, formatTime, hasLocale } from "@/lib/i18n";
 import { TREND, worldKindTabs } from "@/lib/trendText";
+import { SITE, languages } from "@/lib/seo";
+import { JsonLd } from "@/components/JsonLd";
+import { SITE_NAME } from "@/lib/i18n";
 
 // 종합 순위는 100위까지 계산해 두고, 목록은 50위까지 보여준다 ("새로 떠오른 것"은 100위 안에서 찾음)
 const FETCH = LIMITS.globalMax * 2;
@@ -24,7 +27,8 @@ export async function generateMetadata({ params }: PageProps<"/[locale]">): Prom
     description: top.length ? DICT[locale].metaHome(top) : undefined,
     alternates: {
       canonical: `/${locale}`,
-      languages: Object.fromEntries(LOCALES.map((l) => [l, `/${l}`])),
+      languages: languages((l) => `/${l}`),
+      types: { "application/rss+xml": `/${locale}/rss.xml` },
     },
   };
 }
@@ -37,6 +41,16 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
 
   return (
     <>
+      {/* 사이트 이름·주소를 검색엔진에 알린다 (검색 결과의 사이트 이름 표시) */}
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@graph": [
+            { "@type": "WebSite", "@id": `${SITE}/#website`, name: SITE_NAME, url: `${SITE}/${locale}`, inLanguage: locale, description: t.tagline },
+            { "@type": "Organization", "@id": `${SITE}/#org`, name: SITE_NAME, url: SITE, logo: `${SITE}/icon.svg` },
+          ],
+        }}
+      />
       <RegionNav locale={locale} active="world" />
       <Chips chips={worldKindTabs(locale)} active="search" label={TREND[locale].nav} />
       <section className="px-5 pt-3 pb-1">

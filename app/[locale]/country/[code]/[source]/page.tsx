@@ -3,7 +3,7 @@ import { locale as rootLocale } from "next/root-params";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { REGION_CODES, isLite, getRegion, portalsFor, type Portal } from "@/config/countries";
-import { LOCALES } from "@/config/limits";
+import { languages } from "@/lib/seo";
 
 import { CountryView, countryHeading, countryTopTitles } from "@/components/CountryView";
 import { portalName } from "@/lib/trendText";
@@ -36,7 +36,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: heading,
     description: top.length ? t.metaCountry(`${c.name[locale]} ${portalName(s, locale)}`, top) : undefined,
-    alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((l) => [l, path(l)])) },
+    alternates: { canonical: path(locale), languages: languages((l) => path(l)) },
   };
 }
 

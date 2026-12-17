@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ContinentView } from "@/components/ContinentView";
 import { CONTINENTS } from "@/config/countries";
-import { LOCALES } from "@/config/limits";
 import { CONTINENT_TEXT, continentName, isContinent } from "@/lib/continentText";
 import { hasLocale } from "@/lib/i18n";
+import { languages } from "@/lib/seo";
 
 // 대륙별 검색 순위 (그 대륙 나라 2곳 이상에서 뜬 것)
 type Props = PageProps<"/[locale]/region/[continent]">;
@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: `${h[0]} ${h[1]}`,
     description: CONTINENT_TEXT[locale].sub(continentName(continent, locale)),
-    alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((l) => [l, path(l)])) },
+    alternates: { canonical: path(locale), languages: languages((l) => path(l)) },
   };
 }
 

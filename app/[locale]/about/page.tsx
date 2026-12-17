@@ -6,6 +6,7 @@ import { SOURCES, SOURCE_IDS, isSearch } from "@/config/sources";
 import { TREND } from "@/lib/trendText";
 import { ABOUT } from "@/lib/aboutText";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
+import { languages } from "@/lib/seo";
 
 // 순위 안내: 어디서 모으는지, 점수를 어떻게 매기는지 (숫자는 설정 파일에서 그대로 가져와 실제 계산과 항상 같다)
 const TEXT = ABOUT;
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/about">)
   return {
     title: DICT[locale].rankingGuide,
     description: TEXT[locale].intro,
-    alternates: { canonical: `/${locale}/about`, languages: Object.fromEntries(LOCALES.map((l) => [l, `/${l}/about`])) },
+    alternates: { canonical: `/${locale}/about`, languages: languages((l) => `/${l}/about`) },
   };
 }
 

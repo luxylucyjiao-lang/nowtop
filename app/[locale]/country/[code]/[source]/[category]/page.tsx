@@ -6,7 +6,7 @@ import { CATEGORY_PAGES, findCategory } from "@/components/Chips";
 import { CountryView, countryHeading, countryPath, countryTopTitles } from "@/components/CountryView";
 import { RegionTabs } from "@/components/RegionTabs";
 import { getRegion, portalsFor, type Portal } from "@/config/countries";
-import { LOCALES } from "@/config/limits";
+import { languages } from "@/lib/seo";
 
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 
@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: heading,
     description: top.length ? t.metaCountry(heading.replace(/ 인기$| trends.*$/, ""), top) : undefined,
-    alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((l) => [l, path(l)])) },
+    alternates: { canonical: path(locale), languages: languages((l) => path(l)) },
   };
 }
 

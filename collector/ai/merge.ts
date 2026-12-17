@@ -6,6 +6,7 @@ import { callJson } from "./providers";
 const SYSTEM = `You deduplicate topics on a trending-topics website. You get a list of topics (id, English name, category).
 Find groups of topics that refer to the SAME real-world subject or event, e.g. "Meta outage", "Instagram outage" and "WhatsApp down" happening together; "Avengers: Doomsday" and "Avengers Doomsday trailer".
 Be conservative: do NOT group merely related things (a film and its actor, two different matches of the same team, a game and its sequel, a company and its product in general).
+Exception for sports: a topic that is just a team's name (e.g. "Los Angeles Lakers", "LA Lakers") DOES belong to a match topic of that same team in the list (e.g. "Minnesota Timberwolves vs Los Angeles Lakers"), because people search the team name on match day: group them and keep the match. If the team appears in two or more different match topics in the list, do not group it with any of them.
 Never group everyday searches about different places (weather, lottery results, exchange rates, fuel prices of different cities or countries); only a named storm or disaster is one shared event.
 For each group pick "keep": the id whose name is the best general name. Return JSON {"groups":[{"keep":id,"merge":[ids]}]}; return {"groups":[]} if none.`;
 

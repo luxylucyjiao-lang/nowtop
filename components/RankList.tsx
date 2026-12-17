@@ -5,6 +5,9 @@ import { SOURCES } from "@/config/sources";
 import type { RankItem } from "@/lib/data";
 import { DICT, type Locale } from "@/lib/i18n";
 
+// 시리즈로 묶인 이슈: 지금 뜬 하위 항목 줄의 앞말
+const PARTS: Record<Locale, string> = { ko: "지금 뜬 것", en: "Trending now", ja: "いま話題", zh: "正在热门", es: "En tendencia", pt: "Em alta", id: "Sedang tren", de: "Gerade gefragt", fr: "En vogue" };
+
 export function categoryName(slug: string | null, locale: Locale) {
   return CATEGORIES.find((c) => c.slug === slug)?.name[locale] ?? null;
 }
@@ -88,6 +91,11 @@ function Row({
           )}
         </h3>
         {item.original && <div className="mt-0.5 text-[13px] text-faint">{item.original}</div>}
+        {item.parts?.length ? (
+          <div className="mt-0.5 text-[13px] text-faint">
+            {PARTS[locale]}: {item.parts.join(" · ")}
+          </div>
+        ) : null}
         {withSummary && item.summary && (
           <p className="mt-1 line-clamp-2 text-[15px] leading-relaxed text-muted">{item.summary}</p>
         )}

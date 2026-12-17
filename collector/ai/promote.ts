@@ -2,14 +2,14 @@
 // 그런 이슈가 전 세계 목록(검색 순위·트렌드 콘텐츠·카테고리)에 오르면, 그때 대표 키워드 하나로 이름·설명을 만든다.
 // 이후 짧은 문구·번역은 다른 이슈처럼 tagline.ts·translate.ts가 붙인다.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { latestShownItems, latestSnapshots, rowsOfKind, sortWorld, worldAggregate } from "../ranking";
+import { latestShownItems, latestSnapshots, rowsOfKind, sortWorld, withSeries, worldAggregate } from "../ranking";
 import { processPendingKeywords } from "./process";
 
 const MAX_PER_RUN = 40;
 
 export async function promoteLiteTopics(db: SupabaseClient): Promise<{ promoted: number; done: number; models?: string }> {
   const snaps = await latestSnapshots(db);
-  const rows = await latestShownItems(db, snaps);
+  const rows = await withSeries(db, await latestShownItems(db, snaps));
   const best = new Map<number, number>(); // 이슈 → 대표 키워드
   for (const kind of ["search", "trend"] as const)
     for (const a of sortWorld(worldAggregate(rowsOfKind(rows, snaps, kind), snaps).values()))

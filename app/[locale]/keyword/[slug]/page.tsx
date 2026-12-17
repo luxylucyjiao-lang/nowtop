@@ -34,6 +34,19 @@ const PRERENDER_TOP = 30;
 
 type Props = PageProps<"/[locale]/keyword/[slug]">;
 
+// 시리즈 문구: 시리즈 페이지의 하위 항목 제목, 한 편 페이지의 "시리즈:" 앞말
+const SERIES: Record<Locale, { entries: string; partOf: string }> = {
+  ko: { entries: "이 시리즈의 항목", partOf: "시리즈" },
+  en: { entries: "In this series", partOf: "Series" },
+  ja: { entries: "このシリーズの作品", partOf: "シリーズ" },
+  zh: { entries: "本系列作品", partOf: "系列" },
+  es: { entries: "En esta saga", partOf: "Saga" },
+  pt: { entries: "Nesta série", partOf: "Série" },
+  id: { entries: "Dalam seri ini", partOf: "Seri" },
+  de: { entries: "In dieser Reihe", partOf: "Reihe" },
+  fr: { entries: "Dans cette saga", partOf: "Saga" },
+};
+
 function decode(s: string) {
   try {
     return s.includes("%") ? decodeURIComponent(s) : s;
@@ -83,7 +96,20 @@ async function Detail({ params }: { params: Props["params"] }) {
   return (
     <article>
       <div className="px-5 pt-4">
-        {cat && <div className="mb-2 text-xs text-faint">{cat}</div>}
+        {(cat || d.series) && (
+        <div className="mb-2 text-xs text-faint">
+          {cat}
+          {d.series && (
+            <>
+              {cat ? " · " : ""}
+              {SERIES[locale].partOf}:{" "}
+              <Link href={`/${locale}/keyword/${encodeURIComponent(d.series.slug)}`} className="underline underline-offset-2 hover:text-fg">
+                {d.series.title}
+              </Link>
+            </>
+          )}
+        </div>
+        )}
         <h1 className="font-serif text-[30px] leading-[1.3] font-bold">{d.title}</h1>
         <p className="mt-2 text-[13px] text-faint">
           {[d.englishName && d.englishName !== d.title ? d.englishName : null, searchCountries ? t.searchedIn(searchCountries) : null].filter(Boolean).join(" · ")}
@@ -98,6 +124,22 @@ async function Detail({ params }: { params: Props["params"] }) {
         </>
       )}
       <SearchLinks locale={locale} title={d.title} hits={d.hits} />
+
+      {d.children.length > 0 && (
+        <section className="mx-5 mt-6 border-t border-line pt-5">
+          <h2 className="text-[13px] font-semibold">{SERIES[locale].entries}</h2>
+          <ul className="mt-2">
+            {d.children.map((k) => (
+              <li key={k.slug} className="py-2">
+                <Link href={`/${locale}/keyword/${encodeURIComponent(k.slug)}`} className="text-[15px] font-semibold hover:underline">
+                  {k.title}
+                </Link>
+                {k.summary && <p className="mt-0.5 line-clamp-2 text-sm text-muted">{k.summary}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {d.news.length > 0 && (
         <section className="mx-5 mt-6 border-t border-line pt-5">

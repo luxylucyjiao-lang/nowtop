@@ -1,7 +1,7 @@
 // 화면용 데이터 읽기 (공개 읽기 전용 키 사용). 결과는 캐시해 두고, 수집 후 "rankings" 태그로 새로 고친다.
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
-import { alwaysOnFactors, latestShownItems, rowsOfKind, snapshotPairs, sortWorld, worldAggregate, type LatestItem, type Snap, type WorldAgg } from "@/collector/ranking";
+import { alwaysOnFactors, latestShownItems, rowsOfKind, snapshotPairs, sortWorld, worldAggregate, seriesInfo, rollUpSeries, type LatestItem, type SeriesInfo, type Snap, type WorldAgg } from "@/collector/ranking";
 import { TRENDING, continentOf, type Continent, type Portal } from "@/config/countries";
 import { SOURCE_IDS, SOURCES, isSearch, isTrend, isYoutube, type SourceId } from "@/config/sources";
 import { CATEGORY_POWER, WORLD_POWER, itemScore } from "@/lib/scoring";
@@ -47,6 +47,23 @@ async function alwaysOnEntries(kind: "search" | "trend"): Promise<[string, numbe
   return [...(await alwaysOnFactors(client, rows, snaps))];
 }
 
+// 시리즈로 묶인 이슈의 "지금 뜬 것" 하위 항목 이름 (사용자 언어, 없으면 영어 이름)
+async function partTitles(client: ReturnType<typeof db>, info: SeriesInfo, parents: (number | null)[], locale: Locale) {
+  const out = new Map<number, string[]>();
+  const want = parents.filter((p): p is number => !!p && info.members.has(p));
+  const kids = [...new Set(want.flatMap((p) => info.members.get(p)!))];
+  if (!kids.length) return out;
+  const { data } = await client.from("topics").select("id, name, topic_localizations(locale, title)").in("id", kids);
+  const name = new Map(
+    (data ?? []).map((t) => {
+      const locs = (t.topic_localizations ?? []) as { locale: string; title: string }[];
+      return [t.id, locs.find((l) => l.locale === locale)?.title ?? locs.find((l) => l.locale === "en")?.title ?? t.name];
+    }),
+  );
+  for (const p of want) out.set(p, info.members.get(p)!.map((id) => name.get(id)).filter((x): x is string => !!x).slice(0, 4));
+  return out;
+}
+
 // 직전 순위와 비교한 등락. 직전 목록이 없으면 표시하지 않는다
 function rankChange(key: string, rank: number, prev: Map<string, number> | null): RankItem["change"] {
   if (!prev) return undefined;
@@ -64,6 +81,7 @@ export type RankItem = {
   title: string;
   summary: string | null;
   tagline?: string | null; // "왜 떴는지" 짧은 문구
+  parts?: string[]; // 시리즈로 묶였을 때 지금 뜬 하위 항목 이름
   category: string | null;
   countryCount: number;
   sourceCount: number;
@@ -244,9 +262,12 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
   const history = await rankHistory(client);
   const snaps = await sharedSnapshots();
   // 대표 출처·원래 검색어도 검색 출처에서만 (트렌드 콘텐츠의 영상 순위가 "○○ 유튜브 2위"로 보이지 않게)
-  const shown = rowsOfKind(await latestShownItems(client, snaps), snaps, "search");
+  const raw = await latestShownItems(client, snaps);
+  const series = await seriesInfo(client, raw);
+  const shown = rowsOfKind(rollUpSeries(raw, series), snaps, "search");
   const tops = topAppearances(snaps, shown);
   const terms = commonTerms(snaps, shown);
+  const parts = await partTitles(client, series, (data ?? []).map((r) => r.topic_id), locale);
 
   const items: RankItem[] = (data ?? []).map((r) => {
     const t = r.topics as unknown as TopicRow | null;
@@ -259,7 +280,8 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
       rank: r.rank,
       slug: t?.slug ?? k?.slug ?? "",
       title,
-      original: originalTerm(terms.has(key) ? terms.get(key) : k?.text, title),
+      original: parts.has(r.topic_id) ? undefined : originalTerm(terms.has(key) ? terms.get(key) : k?.text, title),
+      parts: parts.get(r.topic_id),
       summary: loc.summary,
       tagline: loc.tagline,
       category: t?.category ?? k?.category ?? null,
@@ -280,12 +302,14 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
 async function worldList(kind: "search" | "trend", locale: Locale, limit: number, category?: string, continent?: Continent) {
   const client = db();
   const { snaps, prev: prevSnaps } = await sharedSnapshotSets();
-  const pick = (list: LatestItem[], from: Map<number, Snap>) => {
-    const rs = rowsOfKind(list, from, kind);
+  const pick = async (list: LatestItem[], from: Map<number, Snap>, info?: SeriesInfo) => {
+    const rs = rowsOfKind(rollUpSeries(list, info ?? (await seriesInfo(client, list))), from, kind);
     return continent ? rs.filter((r) => continentOf(from.get(r.snapshot_id)!.scope) === continent) : rs;
   };
   const sortList = (gs: Iterable<WorldAgg>) => (continent ? sortWorld(gs, 2, 1) : sortWorld(gs));
-  const rows = pick(await latestShownItems(client, snaps), snaps);
+  const raw = await latestShownItems(client, snaps);
+  const series = await seriesInfo(client, raw);
+  const rows = await pick(raw, snaps, series);
 
   type G = WorldAgg & { keywordId: number };
   const damp = new Map(await alwaysOnEntries(kind));
@@ -295,7 +319,7 @@ async function worldList(kind: "search" | "trend", locale: Locale, limit: number
     new Map([...worldAggregate(list, from, power, damp)].map(([k, a]) => [k, { ...a, keywordId: a.best.kw } as G]));
   const groups = group(rows, snaps);
   // 직전 수집의 같은 목록 (등락 표시용)
-  const prevGroups = prevSnaps.size ? group(pick(await latestShownItems(client, prevSnaps), prevSnaps), prevSnaps) : null;
+  const prevGroups = prevSnaps.size ? group(await pick(await latestShownItems(client, prevSnaps), prevSnaps), prevSnaps) : null;
   const everyGroup = [...groups.values(), ...(prevGroups?.values() ?? [])];
 
   // 이슈 단위 카테고리는 topics, 묶이지 않은 키워드는 keywords에서
@@ -331,18 +355,21 @@ async function worldList(kind: "search" | "trend", locale: Locale, limit: number
     for (const k of (data ?? []) as KeywordRow[]) keywords.set(k.id, k);
   }
 
+  const parts = await partTitles(client, series, top.map((g) => g.topicId), locale);
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
     const k = keywords.get(g.keywordId);
     const loc = localize(t, locale);
     const title = loc.title || k?.text || "";
+    const part = g.topicId ? parts.get(g.topicId) : undefined;
     return {
       top: plainTop(tops.get(g.key)),
       rank: i + 1,
       slug: t?.slug ?? k?.slug ?? "",
       title,
       // 트렌드 콘텐츠는 영상 제목·곡 차트라 "원래 검색어"가 없다
-      original: kind === "search" ? originalTerm(terms.get(g.key) ?? k?.text, title) : undefined,
+      original: kind === "search" && !part ? originalTerm(terms.get(g.key) ?? k?.text, title) : undefined,
+      parts: part,
       summary: loc.summary,
       tagline: loc.tagline,
       category: catOf(g),
@@ -572,12 +599,36 @@ export async function getTopicDetail(slug: string, locale: Locale) {
     }
     if (!topic) keywords = [k as KeywordRow];
   }
+  // 시리즈: 이 이슈의 하위 항목들(이 이슈가 시리즈일 때)과 상위 시리즈(이 이슈가 한 편일 때)
+  const children: { slug: string; title: string; summary: string | null }[] = [];
+  let series: { slug: string; title: string } | null = null;
   if (topic) {
+    const { data: kids, error: kidsError } = await client
+      .from("topics")
+      .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
+      .eq("parent_id", topic.id)
+      .order("last_seen_at", { ascending: false })
+      .limit(10);
+    if (!kidsError)
+      for (const k of (kids ?? []) as TopicRow[]) {
+        const l = localize(k, locale);
+        children.push({ slug: k.slug, title: l.title || k.name, summary: l.summary });
+      }
+    const { data: self } = await client.from("topics").select("parent_id").eq("id", topic.id).maybeSingle();
+    if (self?.parent_id) {
+      const { data: p } = await client
+        .from("topics")
+        .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
+        .eq("id", self.parent_id)
+        .maybeSingle();
+      if (p) series = { slug: p.slug, title: localize(p as TopicRow, locale).title || p.name };
+    }
+    const ids = [topic.id, ...((kids ?? []) as { id: number }[]).map((k) => k.id)];
     const { data: ks } = await client
       .from("keywords")
       .select("id, slug, text, category, topic_id, is_sensitive")
-      .eq("topic_id", topic.id)
-      .limit(200);
+      .in("topic_id", ids)
+      .limit(400);
     keywords = (ks ?? []) as KeywordRow[];
   }
   // "검색된 곳"에는 목록에서 실제로 보이는 검색어만 (민감 표시로 목록에서 숨긴 검색어의 순위는 빼야 눌렀을 때 순위가 맞는다)
@@ -641,5 +692,7 @@ export async function getTopicDetail(slug: string, locale: Locale) {
     hits,
     news,
     terms,
+    children,
+    series,
   };
 }

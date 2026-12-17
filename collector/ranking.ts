@@ -250,6 +250,37 @@ export function sortWorld(aggs: Iterable<WorldAgg>, minCountries = WORLD_MIN_COU
     .sort((x, y) => y.score - x.score || y.scopes.size - x.scopes.size);
 }
 
+// 시리즈 묶기 (collector/ai/series.ts 가 정한 topics.parent_id): 지금 목록에 같은 시리즈의 이슈가 2개 이상
+// (하위 항목끼리, 또는 시리즈 이름 자체와 하위 항목) 함께 있으면 그 행들을 시리즈 이슈로 올려서 센다.
+// 나라당 최대 1점은 그대로라 같은 나라에서 둘이 함께 떠도 점수가 부풀지 않는다.
+// members: 시리즈 → 지금 뜬 하위 이슈들 (화면의 "지금 뜬 것" 줄)
+export type SeriesInfo = { parentOf: Map<number, number>; members: Map<number, number[]> };
+export async function seriesInfo(db: SupabaseClient, rows: LatestItem[]): Promise<SeriesInfo> {
+  const ids = [...new Set(rows.map((r) => r.keywords?.topic_id).filter((x): x is number => !!x))];
+  const parentOf = new Map<number, number>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await db.from("topics").select("id, parent_id").in("id", ids.slice(i, i + 200)).not("parent_id", "is", null);
+    if (error) return { parentOf: new Map(), members: new Map() }; // 시리즈 칸이 아직 없을 때 (마이그레이션 전)
+    for (const t of data ?? []) parentOf.set(t.id, t.parent_id);
+  }
+  const groups = new Map<number, Set<number>>();
+  for (const [child, parent] of parentOf) (groups.get(parent) ?? groups.set(parent, new Set()).get(parent)!).add(child);
+  for (const id of ids) groups.get(id)?.add(id); // 시리즈 이름 자체로 뜬 것
+  const members = new Map<number, number[]>();
+  for (const [parent, set] of groups) if (set.size >= 2) members.set(parent, [...set].filter((id) => id !== parent));
+  return { parentOf, members };
+}
+export function rollUpSeries(rows: LatestItem[], info: SeriesInfo): LatestItem[] {
+  if (!info.members.size) return rows;
+  return rows.map((r) => {
+    const p = r.keywords?.topic_id ? info.parentOf.get(r.keywords.topic_id) : undefined;
+    return p && info.members.has(p) ? { ...r, keywords: { ...r.keywords!, topic_id: p } } : r;
+  });
+}
+export async function withSeries(db: SupabaseClient, rows: LatestItem[]) {
+  return rollUpSeries(rows, await seriesInfo(db, rows));
+}
+
 // 세계 검색 순위 계산 (저장하지 않음). 화면의 카테고리 순위도 같은 worldAggregate 를 쓴다
 export async function rankWorld(db: SupabaseClient, snaps: Map<number, Snap>, allRows: LatestItem[]): Promise<WorldAgg[]> {
   const rows = rowsOfKind(allRows, snaps, "search");
@@ -258,7 +289,7 @@ export async function rankWorld(db: SupabaseClient, snaps: Map<number, Snap>, al
 }
 export async function computeGlobalRanking(db: SupabaseClient): Promise<number> {
   const snaps = await latestSnapshots(db);
-  const rows = await latestShownItems(db, snaps);
+  const rows = await withSeries(db, await latestShownItems(db, snaps));
   if (!rows.length) return 0;
 
   const computedAt = new Date().toISOString();

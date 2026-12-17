@@ -20,6 +20,7 @@ import { fillTaglines } from "./ai/tagline";
 import { translateTopics } from "./ai/translate";
 import { processPendingKeywords } from "./ai/process";
 import { promoteLiteTopics } from "./ai/promote";
+import { assignSeries } from "./ai/series";
 import { computeGlobalRanking } from "./ranking";
 import { adminClient, finishRun, lastOkRunAt, saveList, startRun, type RankedItem } from "./store";
 import { baidu } from "./sources/baidu";
@@ -180,6 +181,13 @@ async function main() {
         console.log(`잘못 묶인 검색어: ${v.detached}개 떼어 냄${v.model ? ` (${v.model})` : ""}`);
       } catch (e) {
         console.log(`잘못 묶인 검색어 확인 실패: ${e instanceof Error ? e.message : e}`);
+      }
+      // 영화·드라마·게임 이슈가 어느 시리즈의 한 편인지 (한 이슈에 한 번만 확인)
+      try {
+        const s = await assignSeries(db);
+        if (s.checked) console.log(`시리즈 확인: ${s.checked}개 중 ${s.linked}개 연결${s.model ? ` (${s.model})` : ""}`);
+      } catch (e) {
+        console.log(`시리즈 확인 실패: ${e instanceof Error ? e.message : e}`);
       }
     }
   }

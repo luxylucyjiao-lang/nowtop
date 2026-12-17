@@ -61,9 +61,9 @@ const en = {
   categoryNav: "Categories",
   platformNav: "Platforms",
   metaCategory: (name: string, top: string[]) =>
-    `${name} topics the world is searching now: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. From 28 countries and regions, updated every hour.`,
+    `${name} topics the world is searching now: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. From 55 countries and regions, updated every hour.`,
   metaHome: (top: string[]) =>
-    `What the world is searching now: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia and Baidu from 28 countries and regions, updated every hour.`,
+    `What the world is searching now: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia and Baidu from 55 countries and regions, updated every hour.`,
   metaCountry: (name: string, top: string[]) =>
     `Trending in ${name} now: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. With why each topic is trending.`,
 };
@@ -120,9 +120,9 @@ const ko: Dict = {
   categoryNav: "카테고리",
   platformNav: "플랫폼",
   metaCategory: (name, top) =>
-    `지금 전 세계가 검색하는 ${name} 이슈: ${top3(top, (x, i) => `${i + 1}위 ${x}`)}. 28개 나라·지역 기준, 1시간마다 갱신합니다.`,
+    `지금 전 세계가 검색하는 ${name} 이슈: ${top3(top, (x, i) => `${i + 1}위 ${x}`)}. 55개 나라·지역 기준, 1시간마다 갱신합니다.`,
   metaHome: (top) =>
-    `지금 전 세계가 검색하는 것: ${top3(top, (x, i) => `${i + 1}위 ${x}`)}. 28개 나라·지역의 구글 트렌드·유튜브·위키백과·바이두를 모아 1시간마다 갱신합니다.`,
+    `지금 전 세계가 검색하는 것: ${top3(top, (x, i) => `${i + 1}위 ${x}`)}. 55개 나라·지역의 구글 트렌드·유튜브·위키백과·바이두를 모아 1시간마다 갱신합니다.`,
   metaCountry: (name, top) =>
     `지금 ${name}에서 많이 검색하는 것: ${top3(top, (x, i) => `${i + 1}위 ${x}`)}. 왜 떴는지 함께 알려 드립니다.`,
 };
@@ -177,9 +177,9 @@ const ja: Dict = {
   categoryNav: "カテゴリー",
   platformNav: "プラットフォーム",
   metaCategory: (name, top) =>
-    `いま世界で検索されている${name}のトピック：${top3(top, (x, i) => `${i + 1}位 ${x}`, "、")}。28の国と地域が対象、1時間ごとに更新。`,
+    `いま世界で検索されている${name}のトピック：${top3(top, (x, i) => `${i + 1}位 ${x}`, "、")}。55の国と地域が対象、1時間ごとに更新。`,
   metaHome: (top) =>
-    `いま世界が検索していること：${top3(top, (x, i) => `${i + 1}位 ${x}`, "、")}。28の国と地域のGoogleトレンド・YouTube・ウィキペディア・百度を集め、1時間ごとに更新。`,
+    `いま世界が検索していること：${top3(top, (x, i) => `${i + 1}位 ${x}`, "、")}。55の国と地域のGoogleトレンド・YouTube・ウィキペディア・百度を集め、1時間ごとに更新。`,
   metaCountry: (name, top) =>
     `いま${name}で検索されていること：${top3(top, (x, i) => `${i + 1}位 ${x}`, "、")}。話題になった理由もあわせて紹介します。`,
 };
@@ -234,9 +234,9 @@ const zh: Dict = {
   categoryNav: "类别",
   platformNav: "平台",
   metaCategory: (name, top) =>
-    `此刻全世界在搜索的${name}话题：${top3(top, (x, i) => `第${i + 1}名 ${x}`, "，")}。覆盖28个国家和地区，每小时更新。`,
+    `此刻全世界在搜索的${name}话题：${top3(top, (x, i) => `第${i + 1}名 ${x}`, "，")}。覆盖55个国家和地区，每小时更新。`,
   metaHome: (top) =>
-    `此刻全世界在搜索什么：${top3(top, (x, i) => `第${i + 1}名 ${x}`, "，")}。汇总28个国家和地区的 Google 趋势、YouTube、维基百科和百度，每小时更新。`,
+    `此刻全世界在搜索什么：${top3(top, (x, i) => `第${i + 1}名 ${x}`, "，")}。汇总55个国家和地区的 Google 趋势、YouTube、维基百科和百度，每小时更新。`,
   metaCountry: (name, top) =>
     `此刻${name}在搜索什么：${top3(top, (x, i) => `第${i + 1}名 ${x}`, "，")}。并说明每个话题为何走红。`,
 };
@@ -291,9 +291,9 @@ const es: Dict = {
   categoryNav: "Categorías",
   platformNav: "Plataformas",
   metaCategory: (name, top) =>
-    `Temas de ${name} que el mundo busca ahora: ${top3(top, (x, i) => `n.º ${i + 1} ${x}`)}. 28 países y regiones, actualizado cada hora.`,
+    `Temas de ${name} que el mundo busca ahora: ${top3(top, (x, i) => `n.º ${i + 1} ${x}`)}. 55 países y regiones, actualizado cada hora.`,
   metaHome: (top) =>
-    `Lo que el mundo busca ahora: ${top3(top, (x, i) => `n.º ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia y Baidu de 28 países y regiones, actualizado cada hora.`,
+    `Lo que el mundo busca ahora: ${top3(top, (x, i) => `n.º ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia y Baidu de 55 países y regiones, actualizado cada hora.`,
   metaCountry: (name, top) =>
     `Tendencias en ${name} ahora: ${top3(top, (x, i) => `n.º ${i + 1} ${x}`)}. Con el motivo de cada tema.`,
 };
@@ -348,9 +348,9 @@ const pt: Dict = {
   categoryNav: "Categorias",
   platformNav: "Plataformas",
   metaCategory: (name, top) =>
-    `Temas de ${name} que o mundo pesquisa agora: ${top3(top, (x, i) => `nº ${i + 1} ${x}`)}. 28 países e regiões, atualizado a cada hora.`,
+    `Temas de ${name} que o mundo pesquisa agora: ${top3(top, (x, i) => `nº ${i + 1} ${x}`)}. 55 países e regiões, atualizado a cada hora.`,
   metaHome: (top) =>
-    `O que o mundo pesquisa agora: ${top3(top, (x, i) => `nº ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipédia e Baidu de 28 países e regiões, atualizado a cada hora.`,
+    `O que o mundo pesquisa agora: ${top3(top, (x, i) => `nº ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipédia e Baidu de 55 países e regiões, atualizado a cada hora.`,
   metaCountry: (name, top) =>
     `Em alta agora em ${name}: ${top3(top, (x, i) => `nº ${i + 1} ${x}`)}. Com o motivo de cada tema.`,
 };
@@ -405,9 +405,9 @@ const id: Dict = {
   categoryNav: "Kategori",
   platformNav: "Platform",
   metaCategory: (name, top) =>
-    `Topik ${name} yang sedang dicari dunia: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Dari 28 negara dan wilayah, diperbarui setiap jam.`,
+    `Topik ${name} yang sedang dicari dunia: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Dari 55 negara dan wilayah, diperbarui setiap jam.`,
   metaHome: (top) =>
-    `Apa yang sedang dicari dunia: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia, dan Baidu dari 28 negara dan wilayah, diperbarui setiap jam.`,
+    `Apa yang sedang dicari dunia: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia, dan Baidu dari 55 negara dan wilayah, diperbarui setiap jam.`,
   metaCountry: (name, top) =>
     `Sedang tren di ${name}: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Lengkap dengan alasan setiap topik.`,
 };
@@ -462,9 +462,9 @@ const de: Dict = {
   categoryNav: "Kategorien",
   platformNav: "Plattformen",
   metaCategory: (name, top) =>
-    `${name}: Was die Welt gerade sucht: ${top3(top, (x, i) => `Platz ${i + 1} ${x}`)}. 28 Länder und Regionen, stündlich aktualisiert.`,
+    `${name}: Was die Welt gerade sucht: ${top3(top, (x, i) => `Platz ${i + 1} ${x}`)}. 55 Länder und Regionen, stündlich aktualisiert.`,
   metaHome: (top) =>
-    `Was die Welt gerade sucht: ${top3(top, (x, i) => `Platz ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia und Baidu aus 28 Ländern und Regionen, stündlich aktualisiert.`,
+    `Was die Welt gerade sucht: ${top3(top, (x, i) => `Platz ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia und Baidu aus 55 Ländern und Regionen, stündlich aktualisiert.`,
   metaCountry: (name, top) =>
     `Gerade gefragt in ${name}: ${top3(top, (x, i) => `Platz ${i + 1} ${x}`)}. Mit dem Grund für jedes Thema.`,
 };
@@ -519,9 +519,9 @@ const fr: Dict = {
   categoryNav: "Catégories",
   platformNav: "Plateformes",
   metaCategory: (name, top) =>
-    `Sujets ${name} que le monde recherche en ce moment : ${top3(top, (x, i) => `n° ${i + 1} ${x}`)}. 28 pays et régions, mis à jour toutes les heures.`,
+    `Sujets ${name} que le monde recherche en ce moment : ${top3(top, (x, i) => `n° ${i + 1} ${x}`)}. 55 pays et régions, mis à jour toutes les heures.`,
   metaHome: (top) =>
-    `Ce que le monde recherche en ce moment : ${top3(top, (x, i) => `n° ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipédia et Baidu dans 28 pays et régions, mis à jour toutes les heures.`,
+    `Ce que le monde recherche en ce moment : ${top3(top, (x, i) => `n° ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipédia et Baidu dans 55 pays et régions, mis à jour toutes les heures.`,
   metaCountry: (name, top) =>
     `En tendance en ce moment : ${name} — ${top3(top, (x, i) => `n° ${i + 1} ${x}`)}. Avec la raison de chaque sujet.`,
 };

@@ -2,7 +2,7 @@
 //  - 인구: UN World Population Prospects 2024, 2025년 추정치 (https://population.un.org/wpp/)
 //  - 인터넷 사용률: DataReportal 집계 (Wikipedia "List of countries by number of Internet users",
 //    2025년 12월 기준 표, https://en.wikipedia.org/wiki/List_of_countries_by_number_of_internet_users)
-//  1년에 한 번 정도 갱신하면 충분하다 (순위에는 제곱근으로 완만하게만 반영되므로 몇 %의 오차는 영향이 작다)
+//  1년에 한 번 정도 갱신하면 충분하다 (순위에는 로그로 완만하게만 반영되므로 몇 %의 오차는 영향이 작다)
 const DATA: Record<string, { population: number; rate: number }> = {
   US: { population: 347.3, rate: 94.7 },
   IN: { population: 1463.9, rate: 70.0 },
@@ -32,7 +32,33 @@ const DATA: Record<string, { population: number; rate: number }> = {
   TW: { population: 23.1, rate: 97.3 },
   HK: { population: 7.4, rate: 95.9 },
   SG: { population: 5.9, rate: 97.4 },
-};
+  // 2026-12-17 추가한 나라: 인구는 UN WPP 2024의 2025년 추정, 사용률은 위 목록의 2026년 값
+  EG: { population: 118.4, rate: 82.2 },
+  SA: { population: 34.6, rate: 99.0 },
+  AE: { population: 11.3, rate: 99.0 },
+  IL: { population: 9.5, rate: 91.6 },
+  KE: { population: 57.5, rate: 40.6 },
+  PK: { population: 255.2, rate: 57.3 },
+  BD: { population: 175.7, rate: 53.4 },
+  MY: { population: 36.0, rate: 98.3 },
+  NZ: { population: 5.25, rate: 95.2 },
+  IE: { population: 5.31, rate: 99.0 },
+  BE: { population: 11.76, rate: 96.9 },
+  AT: { population: 9.11, rate: 95.6 },
+  CH: { population: 8.97, rate: 99.0 },
+  PT: { population: 10.41, rate: 90.0 },
+  GR: { population: 9.94, rate: 89.9 },
+  SE: { population: 10.66, rate: 98.5 },
+  NO: { population: 5.62, rate: 99.0 },
+  DK: { population: 6.0, rate: 99.0 },
+  FI: { population: 5.62, rate: 98.4 },
+  CZ: { population: 10.61, rate: 95.1 },
+  RO: { population: 18.91, rate: 94.8 },
+  HU: { population: 9.63, rate: 93.5 },
+  UA: { population: 38.98, rate: 90.1 },
+  CO: { population: 53.43, rate: 80.9 },
+  CL: { population: 19.86, rate: 95.6 },
+  PE: { population: 34.58, rate: 84.2 },};
 
 export const internetUsers = (code: string) => {
   const d = DATA[code];

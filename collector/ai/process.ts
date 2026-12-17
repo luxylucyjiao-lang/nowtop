@@ -5,6 +5,7 @@ import { AI } from "../../config/ai";
 import { CATEGORY_SLUGS, type CategorySlug } from "../../config/categories";
 import { AI_LOCALES as LOCALES } from "../../config/limits";
 import { MUSIC_CHARTS, isYoutube } from "../../config/sources";
+import { isLite } from "../../config/countries";
 import { itemScore } from "../../lib/scoring";
 import { sleep } from "../lib/http";
 import { toSlug } from "../normalize";
@@ -23,6 +24,7 @@ type Input = {
   news: string[]; // 관련 뉴스 제목 (근거)
   notTopic?: string; // 이 이슈에는 속하지 않는다고 확인된 이슈 이름 (잘못 묶여서 떼어 낸 경우)
   musicChart?: boolean; // 곡 차트(유튜브 음악)에서만 뜬 곡 → 이슈는 곡 자체, 카테고리는 항상 음악, 이름은 번역하지 않음
+  lite?: boolean; // 가벼운 나라에서만 뜬 키워드 → 이슈 묶기·카테고리·민감 여부만 (이름·설명은 화면 순위에 오를 때 promote.ts가 만든다)
 };
 
 type Output = {
@@ -47,6 +49,7 @@ Rules for "ko.summary": always end every sentence in the polite "~습니다/~입
 Rules for "topic": one real-world subject per topic. An outage of several apps of one company is ONE topic (e.g. "Meta outage" covers Instagram, Facebook and WhatsApp being down); a plain app name searched during that outage belongs to that topic too.
 Everyday searches that people make in every country regardless of news (weather, lottery results, exchange rates, fuel prices, the time, translation, TV schedules, a site's login page) are NOT one shared world topic. Make such a topic specific to the place it is about, using seenIn and the term itself: e.g. "погода челябинск" → "Chelyabinsk weather", "loterías y apuestas" seen in ES → "Lottery results (Spain)". Reuse an existing topic for these ONLY if it is about the very same place. A named storm, heatwave or disaster IS a real event and may be shared across countries.
 If an item has "musicChart": true, it is a song from a music chart: the topic is the song itself ("Artist - Song title", written exactly as the artist and song appear in the video title or channel, in their original script; never translate or transliterate them), never the film, game or show it comes from, and "category" is music.
+If an item has "lite": true, return ONLY "id", "topic", "category" and "sensitive" for it (no locale objects); still reuse an EXISTING TOPICS name exactly when it is the same subject.
 If an item has "notTopic", it was checked and is NOT about that topic: never use that name for it.
 Input also has "today" (date). Evidence per item: "news" (recent headlines), "seenIn" (where it trends), "channel" and "videoDescription" (for videos), "encyclopedia" (Wikipedia intro: tells WHAT the subject is, not why it trends now).
 Rules for "summary": say what the subject is and why it is trending, using ONLY the given evidence. When a news headline tells why it is in the news now (a poll, a release, a match result, a statement...), that reason MUST be the main point; background facts like a birthplace come second or are left out. If the evidence does not explain why, describe only what the subject is, in neutral terms. Never invent events, dates or numbers. Mention a crime, accusation, injury or arrest ONLY if a given headline states it explicitly. A death may also be stated when the encyclopedia gives a death date in the current year or describes the person with a lifespan ending this year (e.g. "(1939–2026)"); then the death MUST be the first point. Do not copy headlines word for word. Max ${AI.summaryMaxChars} characters.
@@ -56,7 +59,7 @@ function chunk<T>(arr: T[], n: number): T[][] {
   return Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
 }
 
-async function buildInputs(db: SupabaseClient, only?: Set<number>): Promise<Input[]> {
+async function buildInputs(db: SupabaseClient, only?: Set<number>, full = false): Promise<Input[]> {
   const snaps = await latestSnapshots(db);
   const rows = await latestShownItems(db, snaps);
 
@@ -68,6 +71,7 @@ async function buildInputs(db: SupabaseClient, only?: Set<number>): Promise<Inpu
   const wikiPage = new Map<number, { project: string; article: string }>();
   const onlyVideo = new Map<number, boolean>(); // 유튜브에서만 뜬 키워드(영상 제목)인지
   const onlyMusic = new Map<number, boolean>(); // 유튜브 음악 차트에서만 뜬 곡인지
+  const onlyLite = new Map<number, boolean>(); // 가벼운 나라에서만 뜬 키워드인지
   for (const r of rows) {
     if (r.keywords?.ai_status !== "pending" || (only && !only.has(r.keyword_id))) continue;
     const snap = snaps.get(r.snapshot_id)!;
@@ -79,6 +83,7 @@ async function buildInputs(db: SupabaseClient, only?: Set<number>): Promise<Inpu
       wikiPage.set(r.keyword_id, { project: r.extra.project, article: r.raw_title });
     onlyVideo.set(r.keyword_id, (onlyVideo.get(r.keyword_id) ?? true) && isYoutube(snap.source_id));
     onlyMusic.set(r.keyword_id, (onlyMusic.get(r.keyword_id) ?? true) && MUSIC_CHARTS.includes(snap.source_id));
+    onlyLite.set(r.keyword_id, !full && (onlyLite.get(r.keyword_id) ?? true) && isLite(snap.scope));
   }
   const ids = [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, AI.maxPerRun).map(([id]) => id);
   if (!ids.length) return [];
@@ -107,7 +112,7 @@ async function buildInputs(db: SupabaseClient, only?: Set<number>): Promise<Inpu
 
   // B. 뉴스 근거가 없는 상위 키워드는 GDELT에서 최근 뉴스 검색 (영상 제목은 검색어로 부적합해서 제외)
   const searchIds = ids
-    .filter((id) => !news.get(id)?.length && !onlyVideo.get(id) && texts.has(id) && texts.get(id)!.text.length <= 60)
+    .filter((id) => !news.get(id)?.length && !onlyVideo.get(id) && !onlyLite.get(id) && texts.has(id) && texts.get(id)!.text.length <= 60)
     .slice(0, AI.gdeltMaxPerRun);
   let searched = 0;
   let found = 0;
@@ -150,6 +155,7 @@ async function buildInputs(db: SupabaseClient, only?: Set<number>): Promise<Inpu
         ...(desc ? { videoDescription: desc } : {}),
         ...(enc ? { encyclopedia: enc } : {}),
         ...(onlyMusic.get(id) ? { musicChart: true } : {}),
+        ...(onlyLite.get(id) ? { lite: true } : {}),
         news: news.get(id) ?? [],
       };
     });
@@ -170,6 +176,8 @@ function validate(out: Output, input: Input) {
       ? (out.category as CategorySlug)
       : "other";
   const locales: Record<string, { title: string; summary: string }> = {};
+  // 가벼운 나라에서만 뜬 키워드: 이름·설명 없이 묶기만 (이미 있는 이슈면 그 이슈의 이름·설명이 그대로 쓰인다)
+  if (input.lite) return { keywordId: input.id, topicSlug, topicName, category, sensitive: out.sensitive === true, locales };
   for (const l of LOCALES) {
     const v = out[l] as { title?: unknown; summary?: unknown } | undefined;
     const title = clean(v?.title, 120) || (l === "en" ? topicName : "");
@@ -185,9 +193,9 @@ function validate(out: Output, input: Input) {
 // only: 이 키워드만 처리, avoid: 키워드별로 다시 묶으면 안 되는 이슈 이름
 export async function processPendingKeywords(
   db: SupabaseClient,
-  opts: { only?: number[]; avoid?: Map<number, string> } = {},
+  opts: { only?: number[]; avoid?: Map<number, string>; full?: boolean } = {},
 ): Promise<{ done: number; failed: number; models?: string }> {
-  const inputs = (await buildInputs(db, opts.only ? new Set(opts.only) : undefined)).map((it) =>
+  const inputs = (await buildInputs(db, opts.only ? new Set(opts.only) : undefined, opts.full)).map((it) =>
     opts.avoid?.has(it.id) ? { ...it, notTopic: opts.avoid.get(it.id) } : it,
   );
   if (!inputs.length) return { done: 0, failed: 0 };

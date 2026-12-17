@@ -19,6 +19,7 @@ import { cleanupOldData } from "./cleanup";
 import { fillTaglines } from "./ai/tagline";
 import { translateTopics } from "./ai/translate";
 import { processPendingKeywords } from "./ai/process";
+import { promoteLiteTopics } from "./ai/promote";
 import { computeGlobalRanking } from "./ranking";
 import { adminClient, finishRun, lastOkRunAt, saveList, startRun, type RankedItem } from "./store";
 import { baidu } from "./sources/baidu";
@@ -198,6 +199,15 @@ async function main() {
       console.log(`\n종합 순위 ${await computeGlobalRanking(db)}개 계산 완료`);
     } catch (e) {
       console.log(`\n종합 순위 계산 실패: ${e instanceof Error ? e.message : e}`);
+    }
+    // 가벼운 나라에서만 뜨다가 전 세계 목록에 오른 이슈에 이름·설명 만들기
+    if (!NO_AI) {
+      try {
+        const p = await promoteLiteTopics(db);
+        if (p.promoted) console.log(`가벼운 나라 이슈 설명: ${p.done}/${p.promoted}개${p.models ? ` (${p.models})` : ""}`);
+      } catch (e) {
+        console.log(`가벼운 나라 이슈 설명 실패: ${e instanceof Error ? e.message : e}`);
+      }
     }
     // 순위에 보이는 이슈에 "왜 떴는지" 짧은 문구 붙이기 (최대 2분)
     if (!NO_AI) {

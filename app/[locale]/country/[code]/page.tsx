@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { locale as rootLocale } from "next/root-params";
 import { Suspense } from "react";
-import { REGION_CODES, getRegion } from "@/config/countries";
+import { REGION_CODES, isLite, getRegion } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
 import { CountryView, countryTopTitles } from "@/components/CountryView";
 import { RegionTabs } from "@/components/RegionTabs";
@@ -10,7 +10,8 @@ import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 type Props = PageProps<"/[locale]/country/[code]">;
 
 export function generateStaticParams() {
-  return REGION_CODES.map((c) => ({ code: c.toLowerCase() }));
+  // 가벼운 나라는 배포 때 미리 만들지 않고 처음 열 때 만든다 (배포 시간)
+  return REGION_CODES.filter((c) => !isLite(c)).map((c) => ({ code: c.toLowerCase() }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

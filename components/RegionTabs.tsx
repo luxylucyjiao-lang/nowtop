@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRef, useSyncExternalStore, type RefObject } from "react";
-import { COUNTRIES, getRegion, REGIONS } from "@/config/countries";
+import { CONTINENTS, COUNTRIES, getRegion, REGIONS } from "@/config/countries";
 import { DICT, type Locale } from "@/lib/i18n";
 
 // 상단 지역 메뉴: 전 세계 / 지금 세계 화제에 많이 참여하는 나라 3곳 / 접속한 기기 언어의 나라 / 더보기
@@ -79,7 +79,10 @@ export function RegionTabs({ locale, active, quick }: { locale: Locale; active: 
 // 모든 나라 팝업: 바깥(어두운 부분)을 누르거나 Esc, 닫기 버튼, 나라를 고르면 닫힌다
 function CountryDialog({ ref, locale, active }: { ref: RefObject<HTMLDialogElement | null>; locale: Locale; active: string }) {
   const t = DICT[locale];
-  const list = [...REGIONS].sort((a, b) => a.name[locale].localeCompare(b.name[locale], locale));
+  const groups = CONTINENTS.map((g) => ({
+    ...g,
+    list: REGIONS.filter((r) => r.continent === g.id).sort((a, b) => a.name[locale].localeCompare(b.name[locale], locale)),
+  }));
   const close = () => ref.current?.close();
   return (
     <dialog
@@ -94,20 +97,26 @@ function CountryDialog({ ref, locale, active }: { ref: RefObject<HTMLDialogEleme
           ×
         </button>
       </div>
-      <ul className="grid max-h-[70vh] grid-cols-2 gap-x-6 overflow-y-auto px-5 pb-5 sm:grid-cols-3">
-        {list.map((c) => (
-          <li key={c.code}>
-            <Link
-              href={`/${locale}/country/${c.code.toLowerCase()}`}
-              onClick={close}
-              aria-current={c.code === active ? "page" : undefined}
-              className={`block border-b border-line py-3 text-[15px] hover:underline ${c.code === active ? "font-semibold" : ""}`}
-            >
-              {c.name[locale]}
-            </Link>
-          </li>
+      <div className="max-h-[70vh] overflow-y-auto px-5 pb-5">
+        {groups.map((g) => (
+          <section key={g.id} className="pt-4">
+            <h3 className="text-[13px] font-semibold">{g.name[locale]}</h3>
+            <ul className="grid grid-cols-2 gap-x-6 sm:grid-cols-3">
+              {g.list.map((c) => (
+                <li key={c.code}>
+                  <Link
+                    href={`/${locale}/country/${c.code.toLowerCase()}`}
+                    onClick={close}
+                    aria-current={c.code === active ? "page" : undefined}
+                    className={`block border-b border-line py-3 text-[15px] hover:underline ${c.code === active ? "font-semibold" : ""}`}
+                  >
+                    {c.name[locale]}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
-    </dialog>
+      </div>    </dialog>
   );
 }

@@ -5,6 +5,7 @@ import { LIMITS } from "../config/limits";
 import { SOURCES, isSearch, isTrend, type SourceId } from "../config/sources";
 import { COUNTRY_CAP, WORLD_POWER, worldScore } from "../lib/scoring";
 import { countryWeight } from "../config/internetUsers";
+import { continentOf } from "../config/countries";
 
 export type Snap = { id: number; source_id: SourceId; scope: string; collected_at: string };
 export type LatestItem = {
@@ -228,6 +229,9 @@ export async function alwaysOnFactors(
 
 // 전 세계 목록에는 여러 나라가 함께 관심을 가진 것만 넣는다 (한 나라만의 이슈는 그 나라 페이지에서 보인다)
 export const WORLD_MIN_COUNTRIES = 3;
+// 그리고 2개 대륙 이상 (예: 북유럽 4개국에서만 뜬 이슈는 들어오지 않는다. config/countries.ts 의 CONTINENTS)
+export const WORLD_MIN_CONTINENTS = 2;
+export const continentCount = (scopes: Iterable<string>) => new Set([...scopes].map((s) => continentOf(s) ?? s)).size;
 
 // 검색 순위는 검색 출처(구글 트렌드·위키백과·바이두)만, 트렌드 콘텐츠는 유튜브·애플 뮤직만으로 따로 계산한다
 export function rowsOfKind(rows: LatestItem[], snaps: Map<number, Snap>, kind: "search" | "trend") {
@@ -238,9 +242,11 @@ export function rowsOfKind(rows: LatestItem[], snaps: Map<number, Snap>, kind: "
   });
 }
 
-// 점수순 정렬 + 최소 나라 수 (같은 점수면 나라가 많은 쪽 먼저)
+// 점수순 정렬 + 최소 나라·대륙 수 (같은 점수면 나라가 많은 쪽 먼저)
 export function sortWorld(aggs: Iterable<WorldAgg>, minCountries = WORLD_MIN_COUNTRIES): WorldAgg[] {
-  return [...aggs].filter((a) => a.scopes.size >= minCountries).sort((x, y) => y.score - x.score || y.scopes.size - x.scopes.size);
+  return [...aggs]
+    .filter((a) => a.scopes.size >= minCountries && continentCount(a.scopes) >= WORLD_MIN_CONTINENTS)
+    .sort((x, y) => y.score - x.score || y.scopes.size - x.scopes.size);
 }
 
 // 세계 검색 순위 계산 (저장하지 않음). 화면의 카테고리 순위도 같은 worldAggregate 를 쓴다

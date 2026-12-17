@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CategoryChips, Chips } from "@/components/Chips";
 import { ListMark } from "@/components/BackNav";
+import { ContinentLinks } from "@/components/ContinentLinks";
 import { RankList } from "@/components/RankList";
 import { RegionNav } from "@/components/RegionNav";
 import { LIMITS, LOCALES } from "@/config/limits";
@@ -49,6 +50,7 @@ export default async function TrendingPage({ params }: PageProps<"/[locale]/tren
             {t.rankingGuide}
           </Link>
         </p>
+        <ContinentLinks locale={locale} trend />
       </section>
       <CategoryChips
         locale={locale}

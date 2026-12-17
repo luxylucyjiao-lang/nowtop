@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CONTINENTS, REGIONS } from "@/config/countries";
 import { RegionNav } from "@/components/RegionNav";
+import { continentHref } from "@/lib/continentText";
 import { DICT, hasLocale } from "@/lib/i18n";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/country">): Promise<Metadata> {
@@ -24,7 +25,11 @@ export default async function CountriesPage({ params }: PageProps<"/[locale]/cou
       <h1 className="px-5 pt-7 font-serif text-[28px] font-bold">{DICT[locale].allCountries}</h1>
       {groups.map((g) => (
         <section key={g.id} className="px-5 pt-6">
-          <h2 className="text-[13px] font-semibold">{g.name[locale]}</h2>
+          <h2 className="text-[13px] font-semibold">
+            <Link href={continentHref(locale, g.id)} className="hover:underline">
+              {g.name[locale]} ↗
+            </Link>
+          </h2>
           <ul className="grid grid-cols-2 gap-x-6 pb-2 sm:grid-cols-3">
             {g.list.map((c) => (
               <li key={c.code}>

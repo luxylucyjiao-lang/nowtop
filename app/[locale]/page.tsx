@@ -8,6 +8,7 @@ import { RankList } from "@/components/RankList";
 import { RegionNav } from "@/components/RegionNav";
 import { getGlobalRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
+import { ContinentLinks } from "@/components/ContinentLinks";
 import { DICT, formatTime, hasLocale } from "@/lib/i18n";
 import { TREND, worldKindTabs } from "@/lib/trendText";
 
@@ -54,6 +55,7 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
             </Link>
           </p>
         )}
+        <ContinentLinks locale={locale} />
       </section>
       <CategoryChips locale={locale} active="all" variant="text" />
       <RankList

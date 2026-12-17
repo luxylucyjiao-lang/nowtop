@@ -14,6 +14,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "", freq: "hourly", priority: 1 },
     { path: "/trending", freq: "hourly", priority: 0.8 },
     { path: "/trending/music", freq: "hourly", priority: 0.6 },
+    ...["asia-oceania", "americas", "europe", "mea"].map((c) => ({ path: `/region/${c}`, freq: "hourly" as const, priority: 0.6 })),
     { path: "/country", freq: "monthly", priority: 0.3 },
     { path: "/about", freq: "monthly", priority: 0.3 },
     { path: "/privacy", freq: "monthly", priority: 0.1 },

@@ -1,5 +1,6 @@
 // 상세 페이지 '직접 검색하기': 이슈를 바깥 포털에서 바로 찾아볼 수 있는 글자 링크 (로고·알약 버튼 없이 사이트의 다른 탭처럼 글자만, 새 탭)
 // 순서: ① 이 이슈가 실제로 뜬 플랫폼 (순위 높은 순) ② 사용자 언어의 지역 포털 ③ 나머지 공통 버튼
+// 구글·네이버·야후는 뉴스 탭이 아니라 메인 검색으로 (사람들이 실제로 본 검색 결과. 뉴스·경기 점수·인물 정보가 함께 나온다. 2026-12-17)
 // 가능하면 검색 대신 원본으로 바로 보낸다: 유튜브는 그 영상, 위키백과는 사용자 언어판에서 뜬 그 문서
 import { getCountry } from "@/config/countries";
 import { SOURCES, isYoutube, type SourceId } from "@/config/sources";
@@ -9,29 +10,29 @@ export type Hit = { scope: string; source: SourceId; rank: number; url: string |
 
 const REL = "noopener noreferrer nofollow";
 
-const TEXT: Record<Locale, { heading: string; googleNews: string; naverNews: string; original: string }> = {
-  en: { heading: "Search it yourself", googleNews: "Google News", naverNews: "Naver News", original: "Search the original term" },
-  ko: { heading: "직접 검색하기", googleNews: "Google 뉴스", naverNews: "Naver 뉴스", original: "원어로 검색" },
-  ja: { heading: "自分で検索", googleNews: "Google ニュース", naverNews: "Naver ニュース", original: "原語で検索" },
-  zh: { heading: "自己搜索", googleNews: "Google 新闻", naverNews: "Naver 新闻", original: "用原文搜索" },
-  es: { heading: "Búscalo tú mismo", googleNews: "Google Noticias", naverNews: "Naver Noticias", original: "Buscar el término original" },
-  pt: { heading: "Pesquise você mesmo", googleNews: "Google Notícias", naverNews: "Naver Notícias", original: "Pesquisar o termo original" },
-  id: { heading: "Cari sendiri", googleNews: "Google Berita", naverNews: "Naver Berita", original: "Cari istilah aslinya" },
-  de: { heading: "Selbst suchen", googleNews: "Google News", naverNews: "Naver News", original: "Originalbegriff suchen" },
-  fr: { heading: "Chercher soi-même", googleNews: "Google Actualités", naverNews: "Naver Actualités", original: "Chercher le terme d'origine" },
+const TEXT: Record<Locale, { heading: string; original: string }> = {
+  en: { heading: "Search it yourself", original: "Search the original term" },
+  ko: { heading: "직접 검색하기", original: "원어로 검색" },
+  ja: { heading: "自分で検索", original: "原語で検索" },
+  zh: { heading: "自己搜索", original: "用原文搜索" },
+  es: { heading: "Búscalo tú mismo", original: "Buscar el término original" },
+  pt: { heading: "Pesquise você mesmo", original: "Pesquisar o termo original" },
+  id: { heading: "Cari sendiri", original: "Cari istilah aslinya" },
+  de: { heading: "Selbst suchen", original: "Originalbegriff suchen" },
+  fr: { heading: "Chercher soi-même", original: "Chercher le terme d'origine" },
 };
 
-// Google 뉴스 화면 언어 (hl)
-const NEWS_HL: Record<Locale, string> = { en: "en-US", ko: "ko", ja: "ja", zh: "zh-CN", es: "es-419", pt: "pt-BR", id: "id", de: "de", fr: "fr" };
+// Google 화면 언어 (hl)
+const HL: Record<Locale, string> = { en: "en", ko: "ko", ja: "ja", zh: "zh-CN", es: "es", pt: "pt-BR", id: "id", de: "de", fr: "fr" };
 
 const q = encodeURIComponent;
-const googleNews = (term: string, l: Locale) => `https://news.google.com/search?q=${q(term)}&hl=${NEWS_HL[l]}`;
+const googleMain = (term: string, l: Locale) => `https://www.google.com/search?q=${q(term)}&hl=${HL[l]}`;
 const google = (term: string) => `https://www.google.com/search?q=${q(term)}`;
 // sp=CAI%3D: 업로드 날짜순 (최근 영상부터)
 const youtubeSearch = (term: string) => `https://www.youtube.com/results?search_query=${q(term)}&sp=CAI%3D`;
 const wikiSearch = (term: string, l: Locale) => `https://${l}.wikipedia.org/w/index.php?search=${q(term)}`;
-const naverNews = (term: string) => `https://search.naver.com/search.naver?where=news&sort=1&query=${q(term)}`;
-const yahooNews = (term: string) => `https://news.yahoo.co.jp/search?p=${q(term)}`;
+const naver = (term: string) => `https://search.naver.com/search.naver?query=${q(term)}`;
+const yahooJapan = (term: string) => `https://search.yahoo.co.jp/search?p=${q(term)}`;
 const baidu = (term: string) => `https://www.baidu.com/s?wd=${q(term)}`;
 
 const base = (lang: string) => lang.split("-")[0].toLowerCase();
@@ -39,7 +40,6 @@ const base = (lang: string) => lang.split("-")[0].toLowerCase();
 type Btn = { key: string; label: string; href: string };
 
 export function buildSearchButtons(locale: Locale, title: string, hits: Hit[]): Btn[] {
-  const t = TEXT[locale];
   const best = (src: SourceId) => hits.filter((h) => h.source === src);
 
   // 유튜브: ① 사용자 언어를 쓰는 나라에서 가장 높았던 영상 ② 전체에서 가장 높았던 영상 ③ 없으면 최신순 검색
@@ -52,12 +52,12 @@ export function buildSearchButtons(locale: Locale, title: string, hits: Hit[]): 
   const baiduTerm = best("baidu")[0]?.term || (locale === "zh" ? title : "");
 
   const make: Record<string, () => Btn | null> = {
-    google: () => ({ key: "google", label: t.googleNews, href: googleNews(title, locale) }),
+    google: () => ({ key: "google", label: "Google", href: googleMain(title, locale) }),
     youtube: () => ({ key: "youtube", label: "YouTube", href: video?.url ?? youtubeSearch(title) }),
     wikipedia: () => ({ key: "wikipedia", label: SOURCES.wikipedia.name[locale], href: article?.url ?? wikiSearch(title, locale) }),
     baidu: () => (baiduTerm ? { key: "baidu", label: "Baidu", href: baidu(baiduTerm) } : null),
-    naver: () => ({ key: "naver", label: t.naverNews, href: naverNews(title) }),
-    yahoo: () => ({ key: "yahoo", label: "Yahoo!ニュース", href: yahooNews(title) }),
+    naver: () => ({ key: "naver", label: "Naver", href: naver(title) }),
+    yahoo: () => ({ key: "yahoo", label: "Yahoo! JAPAN", href: yahooJapan(title) }),
     // 애플 뮤직: 차트에 나온 그 곡의 페이지 (사용자 언어의 나라 차트에 있으면 그 나라 주소)
     apple: () => (song ? { key: "apple", label: "Apple Music", href: song.url! } : null),
   };
@@ -67,7 +67,7 @@ export function buildSearchButtons(locale: Locale, title: string, hits: Hit[]): 
 
   const order: string[] = [];
   for (const h of hits) order.push(SOURCE_BTN[h.source]); // ① 순위 높은 플랫폼부터
-  // ② 그 언어 사용자에게 익숙한 자국 대표 포털 (진원지와 무관하게 항상). 영어 등은 Google 뉴스가 그 역할
+  // ② 그 언어 사용자에게 익숙한 자국 대표 포털 (진원지와 무관하게 항상). 영어 등은 Google이 그 역할
   if (locale === "ko") order.push("naver");
   if (locale === "ja") order.push("yahoo");
   if (locale === "zh") order.push("baidu");

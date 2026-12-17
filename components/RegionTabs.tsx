@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRef, useSyncExternalStore, type RefObject } from "react";
 import { CONTINENTS, COUNTRIES, getRegion, REGIONS } from "@/config/countries";
 import { DICT, type Locale } from "@/lib/i18n";
+import { continentHref } from "@/lib/continentText";
 
 // 상단 지역 메뉴: 전 세계 / 지금 세계 화제에 많이 참여하는 나라 3곳 / 접속한 기기 언어의 나라 / 더보기
 // quick은 서버가 최신 순위로 고른 나라 (없으면 언어별 기본값)
@@ -100,7 +101,11 @@ function CountryDialog({ ref, locale, active }: { ref: RefObject<HTMLDialogEleme
       <div className="max-h-[70vh] overflow-y-auto px-5 pb-5">
         {groups.map((g) => (
           <section key={g.id} className="pt-4">
-            <h3 className="text-[13px] font-semibold">{g.name[locale]}</h3>
+            <h3 className="text-[13px] font-semibold">
+              <Link href={continentHref(locale, g.id)} onClick={close} className="hover:underline">
+                {g.name[locale]} ↗
+              </Link>
+            </h3>
             <ul className="grid grid-cols-2 gap-x-6 sm:grid-cols-3">
               {g.list.map((c) => (
                 <li key={c.code}>

@@ -1,8 +1,8 @@
 // 화면용 데이터 읽기 (공개 읽기 전용 키 사용). 결과는 캐시해 두고, 수집 후 "rankings" 태그로 새로 고친다.
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
-import { alwaysOnFactors, latestShownItems, rowsOfKind, snapshotPairs, sortWorld, worldAggregate, type Snap, type WorldAgg } from "@/collector/ranking";
-import { TRENDING, type Portal } from "@/config/countries";
+import { alwaysOnFactors, latestShownItems, rowsOfKind, snapshotPairs, sortWorld, worldAggregate, type LatestItem, type Snap, type WorldAgg } from "@/collector/ranking";
+import { TRENDING, continentOf, type Continent, type Portal } from "@/config/countries";
 import { SOURCE_IDS, SOURCES, isSearch, isTrend, isYoutube, type SourceId } from "@/config/sources";
 import { CATEGORY_POWER, WORLD_POWER, itemScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
@@ -276,10 +276,16 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
 // - kind "search" + category: 카테고리별 검색 순위 (종합 100위 안에는 카테고리에 따라 몇 개뿐이라 다시 계산한다)
 // - kind "trend": 트렌드 콘텐츠 (유튜브·유튜브 음악·애플 뮤직). category를 주면 그 카테고리만
 // 둘 다 3개 나라 이상에서 뜬 것만 (WORLD_MIN_COUNTRIES)
-async function worldList(kind: "search" | "trend", locale: Locale, limit: number, category?: string) {
+// - continent: 그 대륙 나라들의 목록만으로, 대륙 안 2개 나라 이상에서 뜬 것 (대륙별 순위)
+async function worldList(kind: "search" | "trend", locale: Locale, limit: number, category?: string, continent?: Continent) {
   const client = db();
   const { snaps, prev: prevSnaps } = await sharedSnapshotSets();
-  const rows = rowsOfKind(await latestShownItems(client, snaps), snaps, kind);
+  const pick = (list: LatestItem[], from: Map<number, Snap>) => {
+    const rs = rowsOfKind(list, from, kind);
+    return continent ? rs.filter((r) => continentOf(from.get(r.snapshot_id)!.scope) === continent) : rs;
+  };
+  const sortList = (gs: Iterable<WorldAgg>) => (continent ? sortWorld(gs, 2, 1) : sortWorld(gs));
+  const rows = pick(await latestShownItems(client, snaps), snaps);
 
   type G = WorldAgg & { keywordId: number };
   const damp = new Map(await alwaysOnEntries(kind));
@@ -289,7 +295,7 @@ async function worldList(kind: "search" | "trend", locale: Locale, limit: number
     new Map([...worldAggregate(list, from, power, damp)].map(([k, a]) => [k, { ...a, keywordId: a.best.kw } as G]));
   const groups = group(rows, snaps);
   // 직전 수집의 같은 목록 (등락 표시용)
-  const prevGroups = prevSnaps.size ? group(rowsOfKind(await latestShownItems(client, prevSnaps), prevSnaps, kind), prevSnaps) : null;
+  const prevGroups = prevSnaps.size ? group(pick(await latestShownItems(client, prevSnaps), prevSnaps), prevSnaps) : null;
   const everyGroup = [...groups.values(), ...(prevGroups?.values() ?? [])];
 
   // 이슈 단위 카테고리는 topics, 묶이지 않은 키워드는 keywords에서
@@ -310,11 +316,11 @@ async function worldList(kind: "search" | "trend", locale: Locale, limit: number
   }
 
   const catOf = (g: G) => (g.topicId ? topics.get(g.topicId)?.category : keywords.get(g.keywordId)?.category) ?? null;
-  const ranked = (gs: Iterable<G>) => sortWorld([...gs].filter((g) => !category || catOf(g) === category)) as G[];
+  const ranked = (gs: Iterable<G>) => sortList([...gs].filter((g) => !category || catOf(g) === category)) as G[];
   const all = ranked(groups.values());
   const top = all.slice(0, limit);
   // 이 목록에 실제로 있는 카테고리 (빈 카테고리 탭을 숨기기 위해)
-  const categories = [...new Set(sortWorld(groups.values()).map((g) => catOf(g as G)).filter((x): x is string => !!x))];
+  const categories = [...new Set(sortList(groups.values()).map((g) => catOf(g as G)).filter((x): x is string => !!x))];
   const prevRank = prevGroups ? new Map(ranked(prevGroups.values()).map((g, i) => [g.key, i + 1])) : null;
   const tops = topAppearances(snaps, rows);
   const terms = commonTerms(snaps, rows);
@@ -362,6 +368,13 @@ export async function getTrendRanking(locale: Locale, limit: number, category?: 
   cacheRankings();
   return worldList("trend", locale, limit, category);
 }
+// 대륙별 순위 (검색 순위 또는 트렌드 콘텐츠)
+export async function getContinentRanking(continent: Continent, kind: "search" | "trend", locale: Locale, limit: number) {
+  "use cache";
+  cacheRankings();
+  return worldList(kind, locale, limit, undefined, continent);
+}
+
 // 지금 세계 화제에 가장 많이 참여하는 나라: 세계 순위 상위 이슈 중 그 나라에서도 뜬 이슈 수가 많은 순
 // (상단 지역 메뉴의 바로가기 나라. 수집할 때마다 바뀔 수 있다)
 const TOP_COUNTRY_POOL = 50;

@@ -243,9 +243,10 @@ export function rowsOfKind(rows: LatestItem[], snaps: Map<number, Snap>, kind: "
 }
 
 // 점수순 정렬 + 최소 나라·대륙 수 (같은 점수면 나라가 많은 쪽 먼저)
-export function sortWorld(aggs: Iterable<WorldAgg>, minCountries = WORLD_MIN_COUNTRIES): WorldAgg[] {
+// 대륙별 순위는 그 대륙 안의 2개 나라 이상 (minContinents 1)
+export function sortWorld(aggs: Iterable<WorldAgg>, minCountries = WORLD_MIN_COUNTRIES, minContinents = WORLD_MIN_CONTINENTS): WorldAgg[] {
   return [...aggs]
-    .filter((a) => a.scopes.size >= minCountries && continentCount(a.scopes) >= WORLD_MIN_CONTINENTS)
+    .filter((a) => a.scopes.size >= minCountries && continentCount(a.scopes) >= minContinents)
     .sort((x, y) => y.score - x.score || y.scopes.size - x.scopes.size);
 }
 

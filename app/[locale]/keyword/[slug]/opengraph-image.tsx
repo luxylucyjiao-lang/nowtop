@@ -17,5 +17,5 @@ export default async function Image({ params }: { params: Promise<{ locale: stri
   } catch {}
   const d = await getTopicDetail(s, locale);
   if (!d) return ogImage(locale, t.tagline, null, t.footer.split(/[.。]/)[0]);
-  return ogImage(locale, d.title, d.summary, `${t.searchedIn(d.countryCount)} · ${t.tagline}`);
+  return ogImage(locale, d.title, d.summary, d.countryCount ? `${t.searchedIn(d.countryCount)} · ${t.tagline}` : t.tagline);
 }

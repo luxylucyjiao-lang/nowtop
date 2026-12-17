@@ -3,7 +3,8 @@ import Link from "next/link";
 import { locale as rootLocale } from "next/root-params";
 import { Suspense } from "react";
 import { TRENDING, getRegion, portalsFor } from "@/config/countries";
-import { MUSIC_CHARTS, isTrend, type SourceId } from "@/config/sources";
+import { MUSIC_CHARTS, isSearch, isTrend, type SourceId } from "@/config/sources";
+import { TREND } from "@/lib/trendText";
 
 // "○○ 위키백과 1위"를 누르면 그 나라의 위키백과 순위 탭으로 바로 간다 (종합 탭은 순위가 달라 헷갈림).
 // 출처가 하나뿐인 나라는 플랫폼 탭이 없으므로 나라 페이지로
@@ -54,7 +55,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const path = (x: string) => `/${x}/keyword/${encodeURIComponent(d.slug)}`;
   return {
     title: d.title,
-    description: d.summary ?? DICT[locale].searchedIn(d.countryCount),
+    description: d.summary ?? (d.countryCount ? DICT[locale].searchedIn(d.countryCount) : d.title),
     alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((x) => [x, path(x)])) },
     // 한 곳에서만 잠깐 뜬 키워드는 검색엔진 색인에서 제외 (얇은 페이지 방지)
     robots: d.appearances.length < 2 ? { index: false } : undefined,
@@ -68,7 +69,16 @@ async function Detail({ params }: { params: Props["params"] }) {
   const d = await getTopicDetail(decode(slug), locale);
   if (!d) return <p className="px-5 py-10 text-muted">{t.notFound}</p>;
 
-  const shown = d.appearances.slice(0, 8);
+  // 검색된 곳(구글 트렌드·바이두 먼저, 그다음 위키백과)과 트렌드 콘텐츠(유튜브·애플 뮤직)를 나눠 보여 준다
+  const search = d.appearances
+    .filter((a) => isSearch(a.source))
+    .sort((a, b) => SOURCES[b.source].weight - SOURCES[a.source].weight || a.rank - b.rank);
+  const trend = d.appearances.filter((a) => !isSearch(a.source));
+  const groups = [
+    { label: t.whereTrending, list: search },
+    { label: TREND[locale].trendTab, list: trend },
+  ].filter((g) => g.list.length);
+  const searchCountries = new Set(search.map((a) => a.scope)).size;
   const cat = categoryName(d.category, locale);
   return (
     <article>
@@ -76,7 +86,7 @@ async function Detail({ params }: { params: Props["params"] }) {
         {cat && <div className="mb-2 text-xs text-faint">{cat}</div>}
         <h1 className="font-serif text-[30px] leading-[1.3] font-bold">{d.title}</h1>
         <p className="mt-2 text-[13px] text-faint">
-          {[d.englishName && d.englishName !== d.title ? d.englishName : null, t.searchedIn(d.countryCount)].filter(Boolean).join(" · ")}
+          {[d.englishName && d.englishName !== d.title ? d.englishName : null, searchCountries ? t.searchedIn(searchCountries) : null].filter(Boolean).join(" · ")}
           <OriginalSearch locale={locale} title={d.title} hits={d.hits} prefix=" · " />
         </p>
       </div>
@@ -105,11 +115,11 @@ async function Detail({ params }: { params: Props["params"] }) {
         </section>
       )}
 
-      {shown.length > 0 && (
-        <section className="mx-5 mt-6 border-t border-line pt-5">
-          <h2 className="text-[13px] font-semibold">{t.whereTrending}</h2>
+      {groups.map((g) => (
+        <section key={g.label} className="mx-5 mt-6 border-t border-line pt-5">
+          <h2 className="text-[13px] font-semibold">{g.label}</h2>
           <ul className="mt-2 text-[15px] leading-[2] text-muted">
-            {shown.map((a) => (
+            {g.list.slice(0, 8).map((a) => (
               <li key={`${a.source}-${a.scope}`}>
                 <Link href={sourceHref(locale, a.scope, a.source)} className="hover:text-fg hover:underline">
                   {t.rankIn(getRegion(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.rank)}
@@ -117,11 +127,9 @@ async function Detail({ params }: { params: Props["params"] }) {
               </li>
             ))}
           </ul>
-          {d.appearances.length > shown.length && (
-            <p className="text-sm text-faint">{t.othersN(d.appearances.length - shown.length)}</p>
-          )}
+          {g.list.length > 8 && <p className="text-sm text-faint">{t.othersN(g.list.length - 8)}</p>}
         </section>
-      )}
+      ))}
 
       {d.terms.length > 0 && (
         <p className="mx-5 mt-6 border-t border-line pt-5 text-xs leading-relaxed text-faint">

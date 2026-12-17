@@ -623,7 +623,7 @@ export async function getTopicDetail(slug: string, locale: Locale) {
     englishName: topic && locale !== "en" ? topic.name : null,
     summary: loc.summary,
     category: topic?.category ?? keywords[0]?.category ?? null,
-    countryCount: new Set(appearances.map((a) => a.scope)).size,
+    countryCount: new Set(appearances.filter((a) => isSearch(a.source)).map((a) => a.scope)).size, // 검색 출처에서 뜬 나라 수
     appearances,
     hits,
     news,

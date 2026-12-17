@@ -109,14 +109,28 @@ export function worldAggregate(
 ): Map<string, WorldAgg> {
   const agg = new Map<string, WorldAgg>();
   const perCountry = new Map<string, Map<string, number>>(); // 이슈 → 나라 → 점수
+  const keyOf = (r: LatestItem) => (r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`);
+  // 위키백과는 언어판마다 한 번만 센다: 영어판 1위가 미국·영국·호주… 에 똑같이 뜨는 것은 같은 독자층이므로
+  // 그 언어판에서 점수가 가장 큰 나라 한 곳의 것만 점수에 넣는다 (다른 나라는 "뜬 나라" 수에만 들어간다)
+  const wikiBest = new Map<string, { r: LatestItem; v: number }>(); // 이슈|언어판 → 대표 항목
+  for (const r of rows) {
+    const snap = snaps.get(r.snapshot_id);
+    if (!snap || snap.source_id !== "wikipedia" || r.keywords?.is_sensitive) continue;
+    const project = (r.extra as { project?: string } | null)?.project ?? snap.scope;
+    const v = worldScore(snap.source_id, r.rank, power) * countryWeight(snap.scope);
+    const k = `${keyOf(r)}|${project}`;
+    if (v > (wikiBest.get(k)?.v ?? 0)) wikiBest.set(k, { r, v });
+  }
+  const wikiCounted = new Set([...wikiBest.values()].map((b) => b.r));
   for (const r of rows) {
     if (r.keywords?.is_sensitive) continue;
     const snap = snaps.get(r.snapshot_id);
     if (!snap) continue;
-    const s = worldScore(snap.source_id, r.rank, power);
+    let s = worldScore(snap.source_id, r.rank, power);
     if (s <= 0) continue;
     const topicId = r.keywords?.topic_id ?? null;
-    const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;
+    const key = keyOf(r);
+    if (snap.source_id === "wikipedia" && !wikiCounted.has(r)) s = 0;
     const a = agg.get(key) ?? { key, score: 0, scopes: new Set(), sources: new Set(), topicId, best: { kw: r.keyword_id, s: 0 } };
     a.scopes.add(snap.scope);
     a.sources.add(snap.source_id);

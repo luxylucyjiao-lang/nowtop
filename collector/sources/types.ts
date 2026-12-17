@@ -12,6 +12,7 @@ export type NewsLink = {
 export type CollectedItem = {
   rawTitle: string; // 소스에 표시된 원래 제목
   text?: string; // 화면 표시용으로 다듬은 제목 (없으면 rawTitle)
+  slug?: string; // 키워드 주소를 직접 정할 때 (예: 애플 뮤직 곡 번호). 없으면 text로 만든다
   lang?: string | null;
   traffic?: string | null;
   url?: string | null;

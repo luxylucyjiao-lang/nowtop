@@ -1,9 +1,10 @@
 // 화면용 데이터 읽기 (공개 읽기 전용 키 사용). 결과는 캐시해 두고, 수집 후 "rankings" 태그로 새로 고친다.
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
-import { alwaysOnFactors, latestShownItems, snapshotPairs, worldAggregate, type Snap, type WorldAgg } from "@/collector/ranking";
-import { SOURCE_IDS, SOURCES, isYoutube, type SourceId } from "@/config/sources";
-import { CATEGORY_POWER, itemScore } from "@/lib/scoring";
+import { alwaysOnFactors, latestShownItems, rowsOfKind, snapshotPairs, sortWorld, worldAggregate, type Snap, type WorldAgg } from "@/collector/ranking";
+import { TRENDING, type Portal } from "@/config/countries";
+import { SOURCE_IDS, SOURCES, isSearch, isTrend, isYoutube, type SourceId } from "@/config/sources";
+import { CATEGORY_POWER, WORLD_POWER, itemScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
 
 function db() {
@@ -36,13 +37,14 @@ const sharedSnapshotSets = async (own = false) => {
   return { snaps: new Map(e.latest), prev: new Map(own ? e.previousOwn : e.previous) };
 };
 
-// 늘 있는 항목의 감점 비율 (세계 순위와 같은 규칙, collector/ranking.ts alwaysOnFactors). 모든 카테고리 화면이 함께 쓴다
-async function alwaysOnEntries(): Promise<[string, number][]> {
+// 늘 있는 항목의 감점 비율 (세계 순위와 같은 규칙, collector/ranking.ts alwaysOnFactors). 검색 순위·트렌드 콘텐츠 화면이 종류별로 함께 쓴다
+async function alwaysOnEntries(kind: "search" | "trend"): Promise<[string, number][]> {
   "use cache";
   cacheRankings();
   const client = db();
   const snaps = new Map((await snapshotEntries()).latest);
-  return [...(await alwaysOnFactors(client, await latestShownItems(client, snaps), snaps))];
+  const rows = rowsOfKind(await latestShownItems(client, snaps), snaps, kind);
+  return [...(await alwaysOnFactors(client, rows, snaps))];
 }
 
 // 직전 순위와 비교한 등락. 직전 목록이 없으면 표시하지 않는다
@@ -139,10 +141,14 @@ function commonTerms(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeof l
 }
 
 const HISTORY_HOURS = 72;
+// 순위 계산 규칙을 바꾼 시각: 그 전 기록과는 등락(▲▼ NEW)·머문 시간을 비교하지 않는다 (기준이 달라서)
+// 2026-12-17: 검색 출처만, 3개국 이상, 나라 크기 로그
+const RULES_SINCE = "2026-12-17T02:35:00Z";
 
 // 최근 종합 순위 기록: 계산 시각(최신순)과 시각별 {이슈 키 → 순위}
 async function rankHistory(client: ReturnType<typeof db>) {
-  const since = new Date(Date.now() - HISTORY_HOURS * 3600e3).toISOString();
+  const back = new Date(Date.now() - HISTORY_HOURS * 3600e3).toISOString();
+  const since = back > RULES_SINCE ? back : RULES_SINCE;
   const byTime = new Map<string, Map<string, number>>();
   for (let from = 0; ; from += 1000) {
     const { data, error } = await client
@@ -205,9 +211,11 @@ function localize(t: TopicRow | null, locale: Locale) {
   return { title: l?.title ?? t?.name ?? "", summary: l?.summary ?? null, tagline: l?.tagline || null };
 }
 
+// 검색 순위의 기준 (검색 출처만 센다)
 function coverage(snaps: Map<number, Snap>) {
-  const scopes = new Set([...snaps.values()].map((s) => s.scope));
-  const sources = new Set([...snaps.values()].map((s) => s.source_id));
+  const list = [...snaps.values()].filter((s) => isSearch(s.source_id));
+  const scopes = new Set(list.map((s) => s.scope));
+  const sources = new Set(list.map((s) => s.source_id));
   return { countries: scopes.size, sources: sources.size };
 }
 
@@ -235,7 +243,8 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
   if (error) throw new Error(`순위 조회 실패: ${error.message}`);
   const history = await rankHistory(client);
   const snaps = await sharedSnapshots();
-  const shown = await latestShownItems(client, snaps);
+  // 대표 출처·원래 검색어도 검색 출처에서만 (트렌드 콘텐츠의 영상 순위가 "○○ 유튜브 2위"로 보이지 않게)
+  const shown = rowsOfKind(await latestShownItems(client, snaps), snaps, "search");
   const tops = topAppearances(snaps, shown);
   const terms = commonTerms(snaps, shown);
 
@@ -263,23 +272,24 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
   return { computedAt, items, ...cov };
 }
 
-// 카테고리별 전 세계 순위: 모든 나라·플랫폼의 최근 목록에서 그 카테고리 이슈만 모아 점수 합산
-// (종합 100위 안에는 카테고리에 따라 몇 개뿐이라 목록 전체에서 다시 계산한다)
-export async function getCategoryRanking(category: string, locale: Locale, limit: number) {
-  "use cache";
-  cacheRankings();
+// 전 세계 목록을 최근 목록에서 바로 계산 (세계 검색 순위와 같은 계산: collector/ranking.ts worldAggregate)
+// - kind "search" + category: 카테고리별 검색 순위 (종합 100위 안에는 카테고리에 따라 몇 개뿐이라 다시 계산한다)
+// - kind "trend": 트렌드 콘텐츠 (유튜브·유튜브 음악·애플 뮤직). category를 주면 그 카테고리만
+// 둘 다 3개 나라 이상에서 뜬 것만 (WORLD_MIN_COUNTRIES)
+async function worldList(kind: "search" | "trend", locale: Locale, limit: number, category?: string) {
   const client = db();
   const { snaps, prev: prevSnaps } = await sharedSnapshotSets();
-  const rows = await latestShownItems(client, snaps);
+  const rows = rowsOfKind(await latestShownItems(client, snaps), snaps, kind);
 
-  // 세계 순위와 같은 계산 (collector/ranking.ts worldAggregate), 곡선만 카테고리용
   type G = WorldAgg & { keywordId: number };
-  const damp = new Map(await alwaysOnEntries());
+  const damp = new Map(await alwaysOnEntries(kind));
+  // 카테고리 화면은 후보가 적어 곡선을 조금 완만하게 (scoring.ts)
+  const power = category ? CATEGORY_POWER : WORLD_POWER;
   const group = (list: typeof rows, from: Map<number, Snap>) =>
-    new Map([...worldAggregate(list, from, CATEGORY_POWER, damp)].map(([k, a]) => [k, { ...a, keywordId: a.best.kw } as G]));
+    new Map([...worldAggregate(list, from, power, damp)].map(([k, a]) => [k, { ...a, keywordId: a.best.kw } as G]));
   const groups = group(rows, snaps);
-  // 직전 수집의 같은 카테고리 순위 (등락 표시용)
-  const prevGroups = prevSnaps.size ? group(await latestShownItems(client, prevSnaps), prevSnaps) : null;
+  // 직전 수집의 같은 목록 (등락 표시용)
+  const prevGroups = prevSnaps.size ? group(rowsOfKind(await latestShownItems(client, prevSnaps), prevSnaps, kind), prevSnaps) : null;
   const everyGroup = [...groups.values(), ...(prevGroups?.values() ?? [])];
 
   // 이슈 단위 카테고리는 topics, 묶이지 않은 키워드는 keywords에서
@@ -299,11 +309,12 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
     for (const k of (data ?? []) as KeywordRow[]) keywords.set(k.id, k);
   }
 
-  const ranked = (gs: Iterable<G>) =>
-    [...gs]
-      .filter((g) => (g.topicId ? topics.get(g.topicId)?.category : keywords.get(g.keywordId)?.category) === category)
-      .sort((a, b) => b.score - a.score || b.scopes.size - a.scopes.size);
-  const top = ranked(groups.values()).slice(0, limit);
+  const catOf = (g: G) => (g.topicId ? topics.get(g.topicId)?.category : keywords.get(g.keywordId)?.category) ?? null;
+  const ranked = (gs: Iterable<G>) => sortWorld([...gs].filter((g) => !category || catOf(g) === category)) as G[];
+  const all = ranked(groups.values());
+  const top = all.slice(0, limit);
+  // 이 목록에 실제로 있는 카테고리 (빈 카테고리 탭을 숨기기 위해)
+  const categories = [...new Set(sortWorld(groups.values()).map((g) => catOf(g as G)).filter((x): x is string => !!x))];
   const prevRank = prevGroups ? new Map(ranked(prevGroups.values()).map((g, i) => [g.key, i + 1])) : null;
   const tops = topAppearances(snaps, rows);
   const terms = commonTerms(snaps, rows);
@@ -320,23 +331,37 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
     const loc = localize(t, locale);
     const title = loc.title || k?.text || "";
     return {
-      top: plainTop(tops.get(g.topicId ? `t${g.topicId}` : `k${g.keywordId}`)),
+      top: plainTop(tops.get(g.key)),
       rank: i + 1,
       slug: t?.slug ?? k?.slug ?? "",
       title,
-      original: originalTerm(terms.get(g.topicId ? `t${g.topicId}` : `k${g.keywordId}`) ?? k?.text, title),
+      // 트렌드 콘텐츠는 영상 제목·곡 차트라 "원래 검색어"가 없다
+      original: kind === "search" ? originalTerm(terms.get(g.key) ?? k?.text, title) : undefined,
       summary: loc.summary,
       tagline: loc.tagline,
-      category,
+      category: catOf(g),
       countryCount: g.scopes.size,
       sourceCount: g.sources.size,
       change: rankChange(g.key, i + 1, prevRank),
     };
   });
   const collectedAt = [...snaps.values()].map((s) => s.collected_at).sort().at(-1) ?? null;
-  return { collectedAt, items };
+  return { collectedAt, items, categories };
 }
 
+// 카테고리별 전 세계 검색 순위
+export async function getCategoryRanking(category: string, locale: Locale, limit: number) {
+  "use cache";
+  cacheRankings();
+  return worldList("search", locale, limit, category);
+}
+
+// 전 세계 트렌드 콘텐츠 (category를 주면 그 카테고리만)
+export async function getTrendRanking(locale: Locale, limit: number, category?: string) {
+  "use cache";
+  cacheRankings();
+  return worldList("trend", locale, limit, category);
+}
 // 지금 세계 화제에 가장 많이 참여하는 나라: 세계 순위 상위 이슈 중 그 나라에서도 뜬 이슈 수가 많은 순
 // (상단 지역 메뉴의 바로가기 나라. 수집할 때마다 바뀔 수 있다)
 const TOP_COUNTRY_POOL = 50;
@@ -354,7 +379,7 @@ export async function getTopCountries(limit: number): Promise<string[]> {
     .limit(TOP_COUNTRY_POOL);
   const keys = new Set((top ?? []).map((r) => (r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`)));
   const snaps = await sharedSnapshots();
-  const rows = await latestShownItems(client, snaps);
+  const rows = rowsOfKind(await latestShownItems(client, snaps), snaps, "search");
   const scopesByKey = new Map<string, Set<string>>();
   for (const r of rows) {
     const key = r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`;
@@ -393,12 +418,13 @@ export async function getTopSlugs(limit: number): Promise<string[]> {
 }
 
 // 나라별 순위: 그 나라의 최근 목록들을 이슈 단위로 합산
-// source를 주면 그 플랫폼 목록만, category를 주면 그 카테고리 이슈만 사용한다
+// source를 주면 그 포털 목록만 (TRENDING은 유튜브·유튜브 음악·애플 뮤직을 합친 트렌드 콘텐츠), 없으면 검색 출처만 합친 종합.
+// category를 주면 그 카테고리 이슈만 사용한다
 export async function getCountryRanking(
   code: string,
   locale: Locale,
   limit: number,
-  source?: SourceId,
+  source?: Portal,
   category?: string,
 ) {
   "use cache";
@@ -410,18 +436,19 @@ export async function getCountryRanking(
   const available = [...new Set(all.map(([, s]) => s.source_id))].sort(
     (a, b) => SOURCE_IDS.indexOf(a) - SOURCE_IDS.indexOf(b),
   );
-  // 유튜브 탭에는 유튜브 음악 차트도 함께 (유튜브 음악은 따로 탭이 없고 유튜브 안의 음악 카테고리)
-  const inSource = (id: SourceId) => id === source || (source === "youtube" && id === "youtube-music");
+  // 종합 = 검색 출처만, 트렌드 콘텐츠 = 유튜브·애플 뮤직
+  const inSource = (id: SourceId) => (!source ? isSearch(id) : source === TRENDING ? isTrend(id) : id === source);
   const pick = (m: Map<number, Snap>) =>
-    new Map([...m].filter(([, s]) => s.scope === code && (!source || inSource(s.source_id))));
-  const snaps = new Map(source ? all.filter(([, s]) => inSource(s.source_id)) : all);
+    new Map([...m].filter(([, s]) => s.scope === code && inSource(s.source_id)));
+  const snaps = new Map(all.filter(([, s]) => inSource(s.source_id)));
   if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available, categories: [] as string[] };
 
-  type G = { key: string; score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId> };
+  // chart: 애플 뮤직 차트에 나온 그 나라 공식 표기 (곡명 — 아티스트)
+  type G = { key: string; score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId>; chart?: string };
   const scoreOf = async (from: Map<number, Snap>) => {
     const { data, error } = await client
       .from("snapshot_items")
-      .select("snapshot_id, rank, keywords(id, slug, text, category, topic_id, is_sensitive)")
+      .select("snapshot_id, rank, extra, keywords(id, slug, text, category, topic_id, is_sensitive)")
       .in("snapshot_id", [...from.keys()])
       .lte("rank", Math.max(...Object.values(SOURCES).map((s) => s.show)));
     if (error) throw new Error(`나라별 순위 조회 실패: ${error.message}`);
@@ -440,6 +467,8 @@ export async function getCountryRanking(
         g.keyword = k;
       }
       g.sources.add(src);
+      const ex = (r.extra ?? {}) as { song?: unknown; artist?: unknown };
+      if (src === "apple-music" && !g.chart && typeof ex.song === "string" && typeof ex.artist === "string") g.chart = `${ex.song} — ${ex.artist}`;
       groups.set(key, g);
     }
     return [...groups.values()].sort((a, b) => b.score - a.score);
@@ -479,7 +508,8 @@ export async function getCountryRanking(
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
     const loc = localize(t, locale);
-    const title = loc.title || g.keyword.text;
+    // 곡은 그 나라 차트의 공식 표기 그대로 (번역하지 않는다)
+    const title = g.chart || loc.title || g.keyword.text;
     return {
       rank: i + 1,
       slug: t?.slug ?? g.keyword.slug,
@@ -491,7 +521,7 @@ export async function getCountryRanking(
       sourceCount: g.sources.size,
       sources: [...g.sources],
       // 나라 페이지는 긴 영상 제목도 보여준다. 대소문자·문장부호만 다르면 같은 것으로 본다
-      original: sameWords(g.keyword.text, title) ? undefined : g.keyword.text,
+      original: g.chart || sameWords(g.keyword.text, title) ? undefined : g.keyword.text,
       change: rankChange(g.key, i + 1, prevRank),
     };
   });

@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LIMITS, LOCALES } from "@/config/limits";
-import { CategoryChips } from "@/components/Chips";
+import { CategoryChips, Chips } from "@/components/Chips";
 import { Highlights } from "@/components/Highlights";
 import { RankList } from "@/components/RankList";
 import { RegionNav } from "@/components/RegionNav";
 import { getGlobalRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
 import { DICT, formatTime, hasLocale } from "@/lib/i18n";
+import { TREND, worldKindTabs } from "@/lib/trendText";
 
 // 종합 순위는 100위까지 계산해 두고, 목록은 50위까지 보여준다 ("새로 떠오른 것"은 100위 안에서 찾음)
 const FETCH = LIMITS.globalMax * 2;
@@ -36,7 +37,8 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
   return (
     <>
       <RegionNav locale={locale} active="world" />
-      <section className="px-5 pt-5 pb-1">
+      <Chips chips={worldKindTabs(locale)} active="search" label={TREND[locale].nav} />
+      <section className="px-5 pt-3 pb-1">
         <ListMark label={t.backToWorld} />
         <h1 className="font-serif text-[28px] leading-[1.3] font-bold">
           {t.heading[0]}
@@ -53,7 +55,7 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
           </p>
         )}
       </section>
-      <CategoryChips locale={locale} active="all" />
+      <CategoryChips locale={locale} active="all" variant="text" />
       <RankList
         items={data.items.slice(0, LIMITS.globalMax)}
         locale={locale}

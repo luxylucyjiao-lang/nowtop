@@ -6,9 +6,9 @@ import { useSyncExternalStore } from "react";
 import { CategoryChips, Chips } from "@/components/Chips";
 import { RegionTabs } from "@/components/RegionTabs";
 import { getRegion, portalsFor } from "@/config/countries";
-import { SOURCES, type SourceId } from "@/config/sources";
 import { DICT, type Locale } from "@/lib/i18n";
 import { countryPath, parseListPath } from "@/lib/paths";
+import { portalName } from "@/lib/trendText";
 
 const subscribe = () => () => {};
 const readList = () => sessionStorage.getItem("nowtop:list");
@@ -32,10 +32,10 @@ export function DetailNav({ locale, quick }: { locale: Locale; quick: string[] }
     );
   }
   const platforms = portalsFor(country);
-  const source = platforms.find((s) => s === ctx.source) as SourceId | undefined;
+  const source = platforms.find((s) => s === ctx.source);
   const tabs = [
     { key: "all", label: t.allSources, href: countryPath(locale, country, undefined, ctx.category) },
-    ...platforms.map((s) => ({ key: s, label: SOURCES[s].name[locale], href: countryPath(locale, country, s, ctx.category) })),
+    ...platforms.map((s) => ({ key: s, label: portalName(s, locale), href: countryPath(locale, country, s, ctx.category) })),
   ];
   return (
     <>

@@ -64,19 +64,27 @@ export function getRegion(code: string): Region | undefined {
 // 위키백과 국가별 데이터가 없는 나라 (Wikimedia 비공개, 대체 언어판도 품질 문제로 사용 안 함)
 export const WIKI_UNAVAILABLE = ["HK", "VN", "TR", "NG"]; // NG: 국가별 결과가 늘 0건 (2026-12-16 확인)
 
-// 그 지역을 수집하는 플랫폼 (나라별 페이지의 플랫폼 탭)
-// 화면의 포털 탭: 유튜브 음악은 포털이 아니라 유튜브 안의 "음악" 카테고리로 보여 준다
-// (유튜브 탭에 유튜브 음악 차트가 함께 들어가고, 그 곡들은 음악 카테고리)
-export function portalsFor(code: string) {
-  return sourcesFor(code).filter((s) => s !== "youtube-music");
-}
-
-export function sourcesFor(code: string): ("google-trends" | "youtube" | "youtube-music" | "wikipedia" | "baidu")[] {
+// 그 지역을 수집하는 플랫폼
+export type CollectedSource = "google-trends" | "youtube" | "youtube-music" | "wikipedia" | "baidu" | "apple-music";
+export function sourcesFor(code: string): CollectedSource[] {
   const c = code.toUpperCase();
-  if (c in EXTRA_SCOPES) return ["baidu"];
-  return WIKI_UNAVAILABLE.includes(c) ? ["google-trends", "youtube", "youtube-music"] : ["google-trends", "youtube", "youtube-music", "wikipedia"];
+  if (c in EXTRA_SCOPES) return ["baidu", "apple-music"]; // 중국: 유튜브가 없고 애플 뮤직은 있다
+  return WIKI_UNAVAILABLE.includes(c)
+    ? ["google-trends", "youtube", "youtube-music", "apple-music"]
+    : ["google-trends", "youtube", "youtube-music", "apple-music", "wikipedia"];
 }
 
+// 나라 페이지의 포털 탭: 검색 출처 하나씩 + "트렌드 콘텐츠" 하나 (유튜브·유튜브 음악·애플 뮤직을 합친 목록)
+// 검색 출처 순서는 구글 트렌드 → 위키백과 → 바이두
+export const TRENDING = "trending";
+export type Portal = "google-trends" | "wikipedia" | "baidu" | typeof TRENDING;
+const SEARCH_ORDER = ["google-trends", "wikipedia", "baidu"] as const;
+export function portalsFor(code: string): Portal[] {
+  const list = sourcesFor(code);
+  const search: Portal[] = SEARCH_ORDER.filter((s) => (list as string[]).includes(s));
+  const trend = list.some((s) => s === "youtube" || s === "youtube-music" || s === "apple-music");
+  return trend ? [...search, TRENDING] : search;
+}
 export function getCountry(code: string): Country | undefined {
   return COUNTRIES.find((c) => c.code === code.toUpperCase());
 }

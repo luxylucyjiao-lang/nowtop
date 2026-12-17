@@ -2,7 +2,7 @@
 // AI가 같은 이슈(topic)로 묶은 키워드는 하나로 합쳐 계산한다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIMITS } from "../config/limits";
-import { SOURCES, type SourceId } from "../config/sources";
+import { SOURCES, isSearch, isTrend, type SourceId } from "../config/sources";
 import { COUNTRY_CAP, WORLD_POWER, worldScore } from "../lib/scoring";
 import { countryWeight } from "../config/internetUsers";
 
@@ -99,7 +99,7 @@ export type WorldAgg = { key: string; score: number; scopes: Set<string>; source
 
 // 이슈별 세계 점수 (/about 의 설명과 같은 순서):
 // 1) 목록마다 순위 점수 × 출처 가중치  2) 한 나라 안에서 출처별 점수를 더하되 최대 1점
-// 3) 나라 크기(인터넷 사용자 수의 제곱근, config/internetUsers.ts)를 곱해 모든 나라를 더한다
+// 3) 나라 크기(인터넷 사용자 수의 로그, config/internetUsers.ts)를 곱해 모든 나라를 더한다
 // damp: 늘 있는 항목의 감점 비율 (alwaysOnFactors)
 export function worldAggregate(
   rows: LatestItem[],
@@ -155,7 +155,8 @@ export async function alwaysOnFactors(
     const k = keyOf(r.keyword_id, r.keywords?.topic_id);
     (nowLists.get(k) ?? nowLists.set(k, new Set()).get(k)!).add(r.snapshot_id);
   }
-  // 날짜별 표본 목록
+  // 날짜별 표본 목록 (지금 계산하는 것과 같은 종류의 출처만: 검색 순위면 검색 출처만)
+  const kinds = new Set([...rows].map((r) => snaps.get(r.snapshot_id)).filter(Boolean).map((s) => SOURCES[s!.source_id].kind));
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
   const snapDay = new Map<number, number>(); // 목록 id → 며칠 전
@@ -172,7 +173,7 @@ export async function alwaysOnFactors(
     const seen = new Set<string>();
     for (const s of (data ?? []) as Snap[]) {
       const k = `${s.source_id}|${s.scope}`;
-      if (seen.has(k)) continue; // 그날 출처·나라마다 하나만
+      if (seen.has(k) || !kinds.has(SOURCES[s.source_id]?.kind)) continue; // 그날 출처·나라마다 하나만
       seen.add(k);
       snapDay.set(s.id, d);
     }
@@ -211,12 +212,29 @@ export async function alwaysOnFactors(
   return factors;
 }
 
-// 세계 순위 계산 (저장하지 않음). 화면의 카테고리 순위도 같은 worldAggregate 를 쓴다
-export async function rankWorld(db: SupabaseClient, snaps: Map<number, Snap>, rows: LatestItem[]): Promise<WorldAgg[]> {
-  const damp = await alwaysOnFactors(db, rows, snaps);
-  return [...worldAggregate(rows, snaps, WORLD_POWER, damp).values()].sort((x, y) => y.score - x.score || y.scopes.size - x.scopes.size);
+// 전 세계 목록에는 여러 나라가 함께 관심을 가진 것만 넣는다 (한 나라만의 이슈는 그 나라 페이지에서 보인다)
+export const WORLD_MIN_COUNTRIES = 3;
+
+// 검색 순위는 검색 출처(구글 트렌드·위키백과·바이두)만, 트렌드 콘텐츠는 유튜브·애플 뮤직만으로 따로 계산한다
+export function rowsOfKind(rows: LatestItem[], snaps: Map<number, Snap>, kind: "search" | "trend") {
+  const ok = kind === "search" ? isSearch : isTrend;
+  return rows.filter((r) => {
+    const s = snaps.get(r.snapshot_id);
+    return !!s && ok(s.source_id);
+  });
 }
 
+// 점수순 정렬 + 최소 나라 수 (같은 점수면 나라가 많은 쪽 먼저)
+export function sortWorld(aggs: Iterable<WorldAgg>, minCountries = WORLD_MIN_COUNTRIES): WorldAgg[] {
+  return [...aggs].filter((a) => a.scopes.size >= minCountries).sort((x, y) => y.score - x.score || y.scopes.size - x.scopes.size);
+}
+
+// 세계 검색 순위 계산 (저장하지 않음). 화면의 카테고리 순위도 같은 worldAggregate 를 쓴다
+export async function rankWorld(db: SupabaseClient, snaps: Map<number, Snap>, allRows: LatestItem[]): Promise<WorldAgg[]> {
+  const rows = rowsOfKind(allRows, snaps, "search");
+  const damp = await alwaysOnFactors(db, rows, snaps);
+  return sortWorld(worldAggregate(rows, snaps, WORLD_POWER, damp).values());
+}
 export async function computeGlobalRanking(db: SupabaseClient): Promise<number> {
   const snaps = await latestSnapshots(db);
   const rows = await latestShownItems(db, snaps);

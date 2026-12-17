@@ -1,24 +1,26 @@
 import { CategoryChips, Chips, findCategory } from "@/components/Chips";
-import { getRegion, portalsFor } from "@/config/countries";
+import { TRENDING, getRegion, portalsFor, type Portal } from "@/config/countries";
 import { LIMITS } from "@/config/limits";
-import { SOURCES, type SourceId } from "@/config/sources";
+import { SOURCES } from "@/config/sources";
 import { RankList } from "@/components/RankList";
 import { RegionNav } from "@/components/RegionNav";
 import { getCountryRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
 import { DICT, formatDay, formatTime, type Locale } from "@/lib/i18n";
 import { countryPath } from "@/lib/paths";
+import { TREND, portalName } from "@/lib/trendText";
 
 export { countryPath };
 
 
-export function countryHeading(locale: Locale, code: string, source?: SourceId, category?: string) {
+export function countryHeading(locale: Locale, code: string, source?: Portal, category?: string) {
   const t = DICT[locale];
   const c = getRegion(code);
   if (!c) return "";
   const cat = category ? findCategory(category)?.name[locale] : undefined;
-  const src = source ? SOURCES[source].name[locale] : undefined;
+  const src = source ? portalName(source, locale) : undefined;
   if (cat) return t.countryCategoryHeading(c.name[locale], cat, src);
+  if (source === TRENDING) return TREND[locale].countryHeading(c.name[locale]);
   return src ? t.countrySourceHeading(c.name[locale], src) : t.countryHeading(c.name[locale]);
 }
 
@@ -31,7 +33,7 @@ export async function CountryView({
 }: {
   code: string;
   locale: Locale;
-  source?: SourceId;
+  source?: Portal;
   category?: string;
 }) {
   const t = DICT[locale];
@@ -41,7 +43,7 @@ export async function CountryView({
   const platforms = portalsFor(c.code);
   const tabs = [
     { key: "all", label: t.allSources, href: countryPath(locale, c.code, undefined, category) },
-    ...platforms.map((s) => ({ key: s, label: SOURCES[s].name[locale], href: countryPath(locale, c.code, s, category) })),
+    ...platforms.map((s) => ({ key: s, label: portalName(s, locale), href: countryPath(locale, c.code, s, category) })),
   ];
   const twoRows = platforms.length > 1;
   return (
@@ -52,7 +54,7 @@ export async function CountryView({
         <h1 className="font-serif text-[28px] leading-[1.3] font-bold">{countryHeading(locale, c.code, source, category)}</h1>
         {data.collectedAt && (
           <p className="mt-2 text-xs text-faint">
-            {source && SOURCES[source].intervalHours >= 24 ? formatDay(data.collectedAt, locale) : formatTime(data.collectedAt, locale)}
+            {source && source !== TRENDING && SOURCES[source].intervalHours >= 24 ? formatDay(data.collectedAt, locale) : formatTime(data.collectedAt, locale)}
           </p>
         )}
       </section>
@@ -75,7 +77,7 @@ export async function CountryView({
 }
 
 // 페이지 설명(meta description)용 상위 키워드
-export async function countryTopTitles(code: string, locale: Locale, source?: SourceId, category?: string) {
+export async function countryTopTitles(code: string, locale: Locale, source?: Portal, category?: string) {
   const data = await getCountryRanking(code.toUpperCase(), locale, LIMITS.country, source, category);
   return data.items.slice(0, 5).map((it) => it.title);
 }

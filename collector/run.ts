@@ -26,10 +26,12 @@ import { googleTrends } from "./sources/googleTrends";
 import type { CollectedItem, SourceModule } from "./sources/types";
 import { wikipedia } from "./sources/wikipedia";
 import { youtube, youtubeMusic } from "./sources/youtube";
+import { appleMusic } from "./sources/appleMusic";
+import { finalizeSongs, organizeSongs } from "./songs";
 
 config({ path: ".env.local", quiet: true });
 
-const MODULES: SourceModule[] = [googleTrends, wikipedia, baidu, youtube, youtubeMusic];
+const MODULES: SourceModule[] = [googleTrends, wikipedia, baidu, youtube, youtubeMusic, appleMusic];
 
 const args = new Map(
   process.argv.slice(2).map((a) => {
@@ -50,7 +52,7 @@ function rank(sourceId: SourceId, items: CollectedItem[]): RankedItem[] {
   const out: RankedItem[] = [];
   for (const it of items) {
     const text = joinCjkSpaces((it.text ?? it.rawTitle).trim());
-    const slug = toSlug(text);
+    const slug = it.slug ?? toSlug(text);
     if (!slug || seen.has(slug)) continue;
     seen.add(slug);
     out.push({
@@ -138,6 +140,16 @@ async function main() {
     for (const r of rs.filter((r) => r.status === "failed")) console.log(`  ✗ ${r.scope}: ${r.error}`);
   }
 
+  // 곡 차트 정리 (AI 없음): 애플 뮤직 곡은 곡 번호로 묶고 나라별 공식 표기를 저장, 같은 곡의 유튜브 음악 영상도 붙인다
+  if (db) {
+    try {
+      const s = await organizeSongs(db);
+      if (s.songs || s.linked) console.log(`\n곡 정리: 애플 뮤직 곡 ${s.songs}개, 유튜브 음악 영상 ${s.linked}개 연결`);
+    } catch (e) {
+      console.log(`\n곡 정리 실패: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
   // AI 정리 (새 키워드 → 이슈 묶음·카테고리·번역·설명). 실패해도 순위 계산은 계속한다.
   if (db && !NO_AI) {
     try {
@@ -168,6 +180,16 @@ async function main() {
       } catch (e) {
         console.log(`잘못 묶인 검색어 확인 실패: ${e instanceof Error ? e.message : e}`);
       }
+    }
+  }
+
+  // 곡 이름을 원래 표기로 맞추고 (번역하지 않음), 갑자기 오른 곡에만 짧은 설명을 붙인다
+  if (db) {
+    try {
+      const s = await finalizeSongs(db);
+      if (s.names || s.notes) console.log(`곡 이름 맞춤 ${s.names}개, 곡 설명 ${s.notes}개`);
+    } catch (e) {
+      console.log(`곡 이름 맞추기 실패: ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -238,6 +260,7 @@ const WARM_COUNTRIES = ["us", "kr", "jp", "in", "br", "gb", "de", "fr"];
 async function warmPages(site: string) {
   const paths = LOCALES.flatMap((l) => [
     `/${l}`,
+    `/${l}/trending`,
     ...CATEGORY_SLUGS.filter((c) => c !== "other").map((c) => `/${l}/category/${c}`),
     ...WARM_COUNTRIES.map((c) => `/${l}/country/${c}`),
   ]);

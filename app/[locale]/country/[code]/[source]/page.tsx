@@ -2,18 +2,19 @@ import type { Metadata } from "next";
 import { locale as rootLocale } from "next/root-params";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { REGION_CODES, getRegion, portalsFor } from "@/config/countries";
+import { REGION_CODES, getRegion, portalsFor, type Portal } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
-import { SOURCES, type SourceId } from "@/config/sources";
-import { CountryView, countryTopTitles } from "@/components/CountryView";
+
+import { CountryView, countryHeading, countryTopTitles } from "@/components/CountryView";
+import { portalName } from "@/lib/trendText";
 import { RegionTabs } from "@/components/RegionTabs";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 
 // 나라별 플랫폼 순위: /ko/country/jp/youtube
 type Props = PageProps<"/[locale]/country/[code]/[source]">;
 
-function validSource(code: string, source: string): SourceId | null {
-  return (portalsFor(code) as string[]).includes(source) && portalsFor(code).length > 1 ? (source as SourceId) : null;
+function validSource(code: string, source: string): Portal | null {
+  return (portalsFor(code) as string[]).includes(source) && portalsFor(code).length > 1 ? (source as Portal) : null;
 }
 
 export function generateStaticParams() {
@@ -30,10 +31,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const t = DICT[locale];
   const path = (l: string) => `/${l}/country/${code}/${s}`;
   const top = await countryTopTitles(c.code, locale, s);
-  const heading = t.countrySourceHeading(c.name[locale], SOURCES[s].name[locale]);
+  const heading = countryHeading(locale, c.code, s);
   return {
     title: heading,
-    description: top.length ? t.metaCountry(`${c.name[locale]} ${SOURCES[s].name[locale]}`, top) : undefined,
+    description: top.length ? t.metaCountry(`${c.name[locale]} ${portalName(s, locale)}`, top) : undefined,
     alternates: { canonical: path(locale), languages: Object.fromEntries(LOCALES.map((l) => [l, path(l)])) },
   };
 }

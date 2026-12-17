@@ -39,14 +39,14 @@ export const internetUsers = (code: string) => {
   return d ? (d.population * d.rate) / 100 : undefined;
 };
 
-// 세계 순위의 나라 가중치 = √(인터넷 사용자 ÷ 1억 명), 0.5 ~ 2 사이로 자른다.
-// 제곱근이라 사용자가 4배 많아도 가중치는 2배. 아주 작은 나라도 0.5는 받고, 중국·인도(계산상 3.4·3.2)도 2로 묶어 미국(1.81)과 비슷하게 둔다
-// (예: 미국 1.81, 일본 1.03, 한국 0.71, 나이지리아 1.06, 싱가포르 0.5)
+// 세계 순위의 나라 가중치 = 1 + 0.5 × log10(인터넷 사용자 ÷ 1억 명), 0.5 ~ 1.5 사이로 자른다 (2026-12-17 제곱근 → 로그)
+// 사용자가 10배 많아야 0.5배 더 받는다. 그래서 두 나라의 1위가 큰 나라 한 곳의 1위를 항상 이긴다
+// (예: 인도·중국 1.5, 미국 1.26, 일본 1.01, 나이지리아 1.03, 한국 0.85, 싱가포르 0.5)
 const REF_USERS = 100;
 export const COUNTRY_WEIGHT_MIN = 0.5;
-export const COUNTRY_WEIGHT_MAX = 2;
+export const COUNTRY_WEIGHT_MAX = 1.5;
 export function countryWeight(code: string): number {
   const u = internetUsers(code);
   if (!u) return 1;
-  return Math.min(COUNTRY_WEIGHT_MAX, Math.max(COUNTRY_WEIGHT_MIN, Math.sqrt(u / REF_USERS)));
+  return Math.min(COUNTRY_WEIGHT_MAX, Math.max(COUNTRY_WEIGHT_MIN, 1 + 0.5 * Math.log10(u / REF_USERS)));
 }

@@ -58,8 +58,12 @@ export function buildSearchButtons(locale: Locale, title: string, hits: Hit[]): 
     baidu: () => (baiduTerm ? { key: "baidu", label: "Baidu", href: baidu(baiduTerm) } : null),
     naver: () => ({ key: "naver", label: t.naverNews, href: naverNews(title) }),
     yahoo: () => ({ key: "yahoo", label: "Yahoo!ニュース", href: yahooNews(title) }),
+    // 애플 뮤직: 차트에 나온 그 곡의 페이지 (사용자 언어의 나라 차트에 있으면 그 나라 주소)
+    apple: () => (song ? { key: "apple", label: "Apple Music", href: song.url! } : null),
   };
-  const SOURCE_BTN: Record<SourceId, string> = { "google-trends": "google", "google-news": "google", youtube: "youtube", "youtube-music": "youtube", wikipedia: "wikipedia", baidu: "baidu" };
+  const songs = best("apple-music").filter((h) => h.url);
+  const song = songs.find((h) => base(getCountry(h.scope)?.newsLang ?? "") === locale) ?? songs[0];
+  const SOURCE_BTN: Record<SourceId, string> = { "google-trends": "google", "google-news": "google", youtube: "youtube", "youtube-music": "youtube", "apple-music": "apple", wikipedia: "wikipedia", baidu: "baidu" };
 
   const order: string[] = [];
   for (const h of hits) order.push(SOURCE_BTN[h.source]); // ① 순위 높은 플랫폼부터

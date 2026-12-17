@@ -14,7 +14,8 @@ const CATEGORIES = ["entertainment", "games"];
 const SYSTEM = `You link entries of creative franchises on a trending-topics website. You get topics (id, English name, category, summary).
 For each topic return {"id", "series": the English name of the film, TV, game or book SERIES that this topic is one entry of, or null, "ko": that series' name as Korean media write it}.
 Rules:
-- Only creative franchises: films, TV shows, video games, books, comics. People, sports, matches, events, songs, companies and products get null.
+- Only creative franchises: films, TV shows, video games, books, comics. The topic itself must be one WORK (a film, a season, a game, a book) of that series.
+- People get null, including actors, characters (e.g. "Magneto"), contestants and pageant winners. Sports, matches, events, contests and pageants (e.g. "Miss Earth 2026"), songs, companies and products also get null.
 - Use the DIRECT series only, the shortest common name: "Avengers: Doomsday" → "Avengers" (not "Marvel Cinematic Universe"); "The Lord of the Rings: The Hunt for Gollum" → "The Lord of the Rings"; "Dune: Part Three" → "Dune"; "Narnia: The Magician's Nephew" → "The Chronicles of Narnia"; "Grand Theft Auto VI" → "Grand Theft Auto".
 - A standalone work with no other entries, or a topic that already IS the series name, gets null.
 - A trailer, release, cast or review of an entry belongs to that entry's series.

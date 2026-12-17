@@ -18,7 +18,7 @@ export const VERIFY = {
   google: "",
   bing: "",
   naver: "9d5c52f6ee35a27f5cebdede7941bd10d03ea791",
-  yandex: "",
+  yandex: "06c68b0ddbeb0957",
   daum: "75483d71c8b6b67422cd432c68637a607a40124cd9455825a3f4fa6b482c09f7:NL+/hHI9BCi+CkEzk7qTug==",
 };
 

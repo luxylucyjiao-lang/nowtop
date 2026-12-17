@@ -17,8 +17,8 @@ const normName = (s: string) => {
   return sides.length === 2 ? sides.map(n).sort().join("vs") : n(s);
 };
 
-const SAME_NAME_SYSTEM = `You check candidate duplicates on a trending-topics website. Each group holds topics whose names are written almost the same.
-For each group decide from the summaries whether they are the SAME real-world subject. Different people with the same name, different matches between the same teams, or different seasons/editions are NOT the same.
+const SAME_NAME_SYSTEM = `You check candidate duplicates on a trending-topics website. Each group holds topics whose names are written almost the same, or where one name contains the other.
+For each group decide from the summaries whether they are the SAME real-world subject. A name with or without a series title, subtitle or word like "trailer" is the same subject (e.g. "Narnia: The Magician's Nephew" = "The Chronicles of Narnia: The Magician's Nephew"). Different people with the same name, different matches between the same teams, a whole series vs. one of its entries, or different seasons/editions/sequels are NOT the same.
 For a group that is the same, pick "keep": the id whose English name is most accurate for the subject. Return JSON {"groups":[{"keep":id,"merge":[ids]}]} with only the confirmed groups; {"groups":[]} if none.`;
 
 type Loc = { locale: string; title: string; summary: string | null };
@@ -26,12 +26,20 @@ type Loc = { locale: string; title: string; summary: string | null };
 // 이름이 사실상 같은 이슈 후보를 찾아 AI가 설명을 보고 확인한 것만 합친다 (매 수집마다, 후보가 있을 때만 AI 호출)
 export async function mergeSameNameTopics(db: SupabaseClient): Promise<{ merged: number; model?: string }> {
   const since = new Date(Date.now() - 72 * 3600e3).toISOString();
-  const { data: topics, error } = await db
-    .from("topics")
-    .select("id, name, category, topic_localizations(locale, title, summary)")
-    .gte("last_seen_at", since)
-    .limit(1000);
-  if (error) throw new Error(`이슈 조회 실패: ${error.message}`);
+  // 최근 3일 이슈 전부 (1000개씩 나눠 읽는다. 예전에는 1000개에서 잘려 일부가 비교되지 않았다)
+  type T = { id: number; name: string; category: string | null; topic_localizations: Loc[] | null };
+  const topics: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db
+      .from("topics")
+      .select("id, name, category, topic_localizations(locale, title, summary)")
+      .gte("last_seen_at", since)
+      .order("id")
+      .range(from, from + 999);
+    if (error) throw new Error(`이슈 조회 실패: ${error.message}`);
+    topics.push(...((data ?? []) as T[]));
+    if (!data || data.length < 1000) break;
+  }
 
   // 영어 대표 이름 또는 언어별 이름이 (정규화해서) 같으면 같은 후보 묶음
   const parent = new Map<number, number>();
@@ -47,6 +55,16 @@ export async function mergeSameNameTopics(db: SupabaseClient): Promise<{ merged:
       else parent.set(find(t.id), find(other));
     }
   }
+  // 한 이름이 다른 이름을 통째로 품고 있으면 후보 (시리즈 이름·부제가 붙은 경우:
+  // "Narnia: The Magician's Nephew" ⊂ "The Chronicles of Narnia: The Magician's Nephew").
+  // 짧은 이름이 너무 흔한 말이면 엉뚱한 것까지 묶이므로 12글자 이상만. 최종 판단은 AI가 설명을 보고 한다
+  const CONTAIN_MIN = 12;
+  const norms = (topics ?? []).map((t) => ({ id: t.id, n: normName(t.name) })).filter((x) => x.n.length >= CONTAIN_MIN);
+  for (const a of norms)
+    for (const b of norms)
+      if (a.id !== b.id && a.n.length < b.n.length && b.n.includes(a.n) && a.n.length / b.n.length >= 0.5)
+        parent.set(find(a.id), find(b.id));
+
   const groups = new Map<number, typeof topics>();
   for (const t of topics ?? []) groups.set(find(t.id), [...(groups.get(find(t.id)) ?? []), t]);
   const candidates = [...groups.values()].filter((g) => g.length > 1).slice(0, 30);

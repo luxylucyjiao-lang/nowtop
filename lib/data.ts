@@ -1,9 +1,9 @@
 // 화면용 데이터 읽기 (공개 읽기 전용 키 사용). 결과는 캐시해 두고, 수집 후 "rankings" 태그로 새로 고친다.
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
-import { latestShownItems, snapshotPairs, type Snap } from "@/collector/ranking";
+import { alwaysOnFactors, latestShownItems, snapshotPairs, worldAggregate, type Snap, type WorldAgg } from "@/collector/ranking";
 import { SOURCE_IDS, SOURCES, isYoutube, type SourceId } from "@/config/sources";
-import { CATEGORY_POWER, itemScore, scopeMaxScores, worldScore } from "@/lib/scoring";
+import { CATEGORY_POWER, itemScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
 
 function db() {
@@ -35,6 +35,15 @@ const sharedSnapshotSets = async (own = false) => {
   const e = await snapshotEntries();
   return { snaps: new Map(e.latest), prev: new Map(own ? e.previousOwn : e.previous) };
 };
+
+// 늘 있는 항목의 감점 비율 (세계 순위와 같은 규칙, collector/ranking.ts alwaysOnFactors). 모든 카테고리 화면이 함께 쓴다
+async function alwaysOnEntries(): Promise<[string, number][]> {
+  "use cache";
+  cacheRankings();
+  const client = db();
+  const snaps = new Map((await snapshotEntries()).latest);
+  return [...(await alwaysOnFactors(client, await latestShownItems(client, snaps), snaps))];
+}
 
 // 직전 순위와 비교한 등락. 직전 목록이 없으면 표시하지 않는다
 function rankChange(key: string, rank: number, prev: Map<string, number> | null): RankItem["change"] {
@@ -263,29 +272,11 @@ export async function getCategoryRanking(category: string, locale: Locale, limit
   const { snaps, prev: prevSnaps } = await sharedSnapshotSets();
   const rows = await latestShownItems(client, snaps);
 
-  type G = { key: string; score: number; scopes: Set<string>; sources: Set<SourceId>; keywordId: number; best: number; topicId: number | null };
-  const group = (list: typeof rows, from: Map<number, Snap>) => {
-    const groups = new Map<string, G>();
-    const max = scopeMaxScores(from.values());
-    for (const r of list) {
-      if (r.keywords?.is_sensitive) continue;
-      const snap = from.get(r.snapshot_id)!;
-      const s = worldScore(snap.source_id, r.rank, snap.scope, max, CATEGORY_POWER);
-      if (s <= 0) continue;
-      const topicId = r.keywords?.topic_id ?? null;
-      const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;
-      const g = groups.get(key) ?? { key, score: 0, scopes: new Set(), sources: new Set(), keywordId: r.keyword_id, best: 0, topicId };
-      g.score += s;
-      g.scopes.add(snap.scope);
-      g.sources.add(snap.source_id);
-      if (s > g.best) {
-        g.best = s;
-        g.keywordId = r.keyword_id;
-      }
-      groups.set(key, g);
-    }
-    return groups;
-  };
+  // 세계 순위와 같은 계산 (collector/ranking.ts worldAggregate), 곡선만 카테고리용
+  type G = WorldAgg & { keywordId: number };
+  const damp = new Map(await alwaysOnEntries());
+  const group = (list: typeof rows, from: Map<number, Snap>) =>
+    new Map([...worldAggregate(list, from, CATEGORY_POWER, damp)].map(([k, a]) => [k, { ...a, keywordId: a.best.kw } as G]));
   const groups = group(rows, snaps);
   // 직전 수집의 같은 카테고리 순위 (등락 표시용)
   const prevGroups = prevSnaps.size ? group(await latestShownItems(client, prevSnaps), prevSnaps) : null;

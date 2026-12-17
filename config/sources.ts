@@ -34,7 +34,8 @@ export const SOURCES = {
   youtube: {
     name: { en: "YouTube", ko: "유튜브", ja: "YouTube", zh: "YouTube", es: "YouTube", pt: "YouTube", id: "YouTube", de: "YouTube", fr: "YouTube" },
     enabled: true,
-    weight: 0.7,
+    // 인기 영상은 검색이 아니라 '많이 본 영상'이고, 같은 영상이 여러 나라에 동시에 올라 세계 순위를 덮기 쉬워 낮게 둔다 (2026-12-17 0.7→0.4)
+    weight: 0.4,
     keep: 20, // 26개국 × 50개 × 하루 4번이면 무료 DB 용량(500MB)을 1년 안에 넘길 수 있어 표시 개수만 저장
     show: 20,
     worldTop: 20,

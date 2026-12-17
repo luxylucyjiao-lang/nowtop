@@ -3,7 +3,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIMITS } from "../config/limits";
 import { SOURCES, type SourceId } from "../config/sources";
-import { scopeMaxScores, worldScore } from "../lib/scoring";
+import { COUNTRY_CAP, WORLD_POWER, worldScore } from "../lib/scoring";
+import { countryWeight } from "../config/internetUsers";
 
 export type Snap = { id: number; source_id: SourceId; scope: string; collected_at: string };
 export type LatestItem = {
@@ -94,32 +95,135 @@ export async function latestShownItems(db: SupabaseClient, snaps: Map<number, Sn
   return rows.filter((r) => r.rank <= SOURCES[snaps.get(r.snapshot_id)!.source_id].show);
 }
 
+export type WorldAgg = { key: string; score: number; scopes: Set<string>; sources: Set<SourceId>; topicId: number | null; best: { kw: number; s: number } };
+
+// 이슈별 세계 점수 (/about 의 설명과 같은 순서):
+// 1) 목록마다 순위 점수 × 출처 가중치  2) 한 나라 안에서 출처별 점수를 더하되 최대 1점
+// 3) 나라 크기(인터넷 사용자 수의 제곱근, config/internetUsers.ts)를 곱해 모든 나라를 더한다
+// damp: 늘 있는 항목의 감점 비율 (alwaysOnFactors)
+export function worldAggregate(
+  rows: LatestItem[],
+  snaps: Map<number, Snap>,
+  power = WORLD_POWER,
+  damp?: Map<string, number>,
+): Map<string, WorldAgg> {
+  const agg = new Map<string, WorldAgg>();
+  const perCountry = new Map<string, Map<string, number>>(); // 이슈 → 나라 → 점수
+  for (const r of rows) {
+    if (r.keywords?.is_sensitive) continue;
+    const snap = snaps.get(r.snapshot_id);
+    if (!snap) continue;
+    const s = worldScore(snap.source_id, r.rank, power);
+    if (s <= 0) continue;
+    const topicId = r.keywords?.topic_id ?? null;
+    const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;
+    const a = agg.get(key) ?? { key, score: 0, scopes: new Set(), sources: new Set(), topicId, best: { kw: r.keyword_id, s: 0 } };
+    a.scopes.add(snap.scope);
+    a.sources.add(snap.source_id);
+    if (s > a.best.s) a.best = { kw: r.keyword_id, s };
+    agg.set(key, a);
+    const pc = perCountry.get(key) ?? perCountry.set(key, new Map()).get(key)!;
+    pc.set(snap.scope, (pc.get(snap.scope) ?? 0) + s);
+  }
+  for (const [key, pc] of perCountry) {
+    let total = 0;
+    for (const [scope, v] of pc) total += Math.min(COUNTRY_CAP, v) * countryWeight(scope);
+    agg.get(key)!.score = total * (damp?.get(key) ?? 1);
+  }
+  return agg;
+}
+
+// 늘 있는 항목 낮추기: 지난 7일 중 ALWAYS_DAYS일 이상 어느 목록에든 있던 이슈는 점수 × ALWAYS_FACTOR
+// (Minecraft, 크리스마스 노래 모음, 'Deaths in 2026' 같은 상시 항목). 단, 지금 뜬 목록 수가
+// 평소(있던 날들의 평균)의 RISING_RATIO배 이상이면 새로 급상승한 것으로 보고 낮추지 않는다.
+// 날마다 0~6시(UTC)의 첫 목록 하나씩을 표본으로 본다 (위키백과는 날짜 기준이라 그날 목록).
+// 기록이 5일 이상 쌓여야 작동한다 (그 전에는 아무것도 낮추지 않음)
+const ALWAYS_LOOKBACK_DAYS = 7;
+const ALWAYS_DAYS = 5;
+export const ALWAYS_FACTOR = 0.3;
+const RISING_RATIO = 2;
+export async function alwaysOnFactors(
+  db: SupabaseClient,
+  rows: LatestItem[],
+  snaps: Map<number, Snap>,
+  minDays = ALWAYS_DAYS, // 시험용으로만 바꾼다
+): Promise<Map<string, number>> {
+  const keyOf = (keyword: number, topic: number | null | undefined) => (topic ? `t${topic}` : `k${keyword}`);
+  const nowLists = new Map<string, Set<number>>();
+  for (const r of rows) {
+    if (!snaps.has(r.snapshot_id)) continue;
+    const k = keyOf(r.keyword_id, r.keywords?.topic_id);
+    (nowLists.get(k) ?? nowLists.set(k, new Set()).get(k)!).add(r.snapshot_id);
+  }
+  // 날짜별 표본 목록
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const snapDay = new Map<number, number>(); // 목록 id → 며칠 전
+  for (let d = 1; d <= ALWAYS_LOOKBACK_DAYS; d++) {
+    const from = new Date(today.getTime() - d * 86400e3);
+    const to = new Date(from.getTime() + 6 * 3600e3);
+    const { data, error } = await db
+      .from("snapshots")
+      .select("id, source_id, scope, collected_at")
+      .gte("collected_at", from.toISOString())
+      .lt("collected_at", to.toISOString())
+      .order("collected_at");
+    if (error) throw new Error(`지난 목록 조회 실패: ${error.message}`);
+    const seen = new Set<string>();
+    for (const s of (data ?? []) as Snap[]) {
+      const k = `${s.source_id}|${s.scope}`;
+      if (seen.has(k)) continue; // 그날 출처·나라마다 하나만
+      seen.add(k);
+      snapDay.set(s.id, d);
+    }
+  }
+  const ids = [...snapDay.keys()];
+  const days = new Map<string, Set<number>>(); // 이슈 → 있던 날
+  const lists = new Map<string, number>(); // 이슈 → 있던 목록 수 (전체 날 합계)
+  const maxShow = Math.max(...Object.values(SOURCES).map((s) => s.show));
+  for (let i = 0; i < ids.length; i += 200) {
+    const part = ids.slice(i, i + 200);
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await db
+        .from("snapshot_items")
+        .select("snapshot_id, keyword_id, keywords(topic_id)")
+        .in("snapshot_id", part)
+        .lte("rank", maxShow)
+        .order("snapshot_id")
+        .order("rank")
+        .range(from, from + PAGE - 1);
+      if (error) throw new Error(`지난 목록 항목 조회 실패: ${error.message}`);
+      for (const r of (data ?? []) as unknown as { snapshot_id: number; keyword_id: number; keywords: { topic_id: number | null } | null }[]) {
+        const k = keyOf(r.keyword_id, r.keywords?.topic_id);
+        (days.get(k) ?? days.set(k, new Set()).get(k)!).add(snapDay.get(r.snapshot_id)!);
+        lists.set(k, (lists.get(k) ?? 0) + 1);
+      }
+      if (!data || data.length < PAGE) break;
+    }
+  }
+  const factors = new Map<string, number>();
+  for (const [k, ds] of days) {
+    if (ds.size < minDays || !nowLists.has(k)) continue;
+    const usual = lists.get(k)! / ds.size;
+    if (nowLists.get(k)!.size >= usual * RISING_RATIO) continue; // 새로 급상승
+    factors.set(k, ALWAYS_FACTOR);
+  }
+  return factors;
+}
+
+// 세계 순위 계산 (저장하지 않음). 화면의 카테고리 순위도 같은 worldAggregate 를 쓴다
+export async function rankWorld(db: SupabaseClient, snaps: Map<number, Snap>, rows: LatestItem[]): Promise<WorldAgg[]> {
+  const damp = await alwaysOnFactors(db, rows, snaps);
+  return [...worldAggregate(rows, snaps, WORLD_POWER, damp).values()].sort((x, y) => y.score - x.score || y.scopes.size - x.scopes.size);
+}
+
 export async function computeGlobalRanking(db: SupabaseClient): Promise<number> {
   const snaps = await latestSnapshots(db);
   const rows = await latestShownItems(db, snaps);
   if (!rows.length) return 0;
 
-  type Agg = { score: number; scopes: Set<string>; sources: Set<string>; topicId: number | null; best: { kw: number; s: number } };
-  const agg = new Map<string, Agg>();
-  const max = scopeMaxScores(snaps.values());
-  for (const r of rows) {
-    if (r.keywords?.is_sensitive) continue;
-    const snap = snaps.get(r.snapshot_id)!;
-    const s = worldScore(snap.source_id, r.rank, snap.scope, max);
-    if (s <= 0) continue;
-    const topicId = r.keywords?.topic_id ?? null;
-    const key = topicId ? `t${topicId}` : `k${r.keyword_id}`;
-    const a = agg.get(key) ?? { score: 0, scopes: new Set(), sources: new Set(), topicId, best: { kw: r.keyword_id, s: 0 } };
-    a.score += s;
-    a.scopes.add(snap.scope);
-    a.sources.add(snap.source_id);
-    if (s > a.best.s) a.best = { kw: r.keyword_id, s };
-    agg.set(key, a);
-  }
-
   const computedAt = new Date().toISOString();
-  const ranked = [...agg.values()]
-    .sort((x, y) => y.score - x.score || y.scopes.size - x.scopes.size)
+  const ranked = (await rankWorld(db, snaps, rows))
     .slice(0, LIMITS.globalMax * 2)
     .map((a, i) => ({
       computed_at: computedAt,

@@ -15,31 +15,13 @@ export function itemScore(sourceId: SourceId, rank: number): number {
   return listScore(sourceId, rank, SOURCES[sourceId].show, 2);
 }
 
-// 나라별 만점: 그 나라에 실제로 들어온 출처들의 가중치 합.
-// 세계 순위에서는 나라마다 이 값으로 나눠, 출처가 하나뿐인 나라(중국)와 셋인 나라가 똑같이 최대 1점이 되게 한다.
-export function scopeMaxScores(snaps: Iterable<{ scope: string; source_id: SourceId }>): Map<string, number> {
-  const seen = new Set<string>();
-  const max = new Map<string, number>();
-  for (const s of snaps) {
-    const key = `${s.scope}|${s.source_id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    max.set(s.scope, (max.get(s.scope) ?? 0) + SOURCES[s.source_id].weight);
-  }
-  return max;
-}
-
 // 세계 순위 곡선. 카테고리 페이지는 후보가 적어 한 나라 1위가 너무 쉽게 오르므로 조금 완만하게 둔다
 export const WORLD_POWER = 2;
 export const CATEGORY_POWER = 1.5;
 
-// 세계 순위용 점수 = 목록 점수(worldTop까지만) ÷ 그 나라 만점
-export function worldScore(
-  sourceId: SourceId,
-  rank: number,
-  scope: string,
-  max: Map<string, number>,
-  power = WORLD_POWER,
-): number {
-  return listScore(sourceId, rank, SOURCES[sourceId].worldTop, power) / (max.get(scope) || 1);
+// 세계 순위용 목록 점수 = 순위 점수(worldTop까지만) × 출처 가중치.
+// 한 이슈가 한 나라에서 받는 점수는 출처를 다 더해도 최대 COUNTRY_CAP(1점) (collector/ranking.ts worldAggregate)
+export const COUNTRY_CAP = 1;
+export function worldScore(sourceId: SourceId, rank: number, power = WORLD_POWER): number {
+  return listScore(sourceId, rank, SOURCES[sourceId].worldTop, power);
 }

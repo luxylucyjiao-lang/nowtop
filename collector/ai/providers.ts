@@ -39,9 +39,9 @@ function extractJson(text: string): string {
   return start >= 0 && end > start ? text.slice(start, end + 1) : text;
 }
 
-async function post(ctx: Ctx, url: string, headers: Record<string, string>, body: unknown, label: string) {
+async function post(ctx: Ctx, url: string, headers: Record<string, string>, body: unknown, label: string, maxMs = REQUEST_TIMEOUT_MS) {
   let res: Response;
-  const timeout = Math.min(REQUEST_TIMEOUT_MS, remainingOf(ctx));
+  const timeout = Math.min(maxMs, remainingOf(ctx));
   if (timeout < 5_000) throw new AiError(`${label}: 시간 초과로 건너뜀`, false);
   try {
     res = await fetch(url, {
@@ -116,14 +116,16 @@ async function callCompat(ctx: Ctx, provider: CompatProvider, model: string, sys
   ];
   const headers = { Authorization: `Bearer ${key}` };
   // Cloudflare는 답변 길이 기본값이 256토큰이라 길게 잡아 준다 (안 그러면 빈 응답)
-  const extra = provider === "cloudflare" ? { max_tokens: 8192 } : {};
+  // Zhipu 무료 모델은 붐벼서 느리다 (한 번에 40초 넘게). 생각하기(thinking)를 끄고 더 오래 기다린다
+  const extra = provider === "cloudflare" ? { max_tokens: 8192 } : provider === "zhipu" ? { thinking: { type: "disabled" } } : {};
+  const maxMs = provider === "zhipu" ? 90_000 : undefined;
   let body;
   try {
-    body = await post(ctx, p.url(), headers, { model, temperature: 0.2, response_format: { type: "json_object" }, messages, ...extra }, label);
+    body = await post(ctx, p.url(), headers, { model, temperature: 0.2, response_format: { type: "json_object" }, messages, ...extra }, label, maxMs);
   } catch (e) {
     // JSON 모드를 못 쓰는 모델(400)이면 JSON 모드 없이 한 번 더 받아서 JSON 부분만 꺼낸다
     if (!(e instanceof AiError) || !/HTTP 400/.test(e.message)) throw e;
-    body = await post(ctx, p.url(), headers, { model, temperature: 0.2, messages, ...extra }, label);
+    body = await post(ctx, p.url(), headers, { model, temperature: 0.2, messages, ...extra }, label, maxMs);
   }
   const text = body.choices?.[0]?.message?.content ?? body.result?.response;
   if (!text) throw new AiError(`${label}: 빈 응답`, true);

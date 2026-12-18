@@ -14,10 +14,7 @@ export const AI_MODELS = [
   // Mistral 무료(Experiment): 모델마다 월 약 10억 토큰, 초당 1회. 무료 사용분은 Mistral이 학습에 쓸 수 있다 (보내는 것은 공개 검색어·뉴스 제목뿐)
   { provider: "mistral", model: "mistral-medium-latest" },
   { provider: "mistral", model: "mistral-small-latest" },
-  // SambaNova 무료: 모델마다 하루 20번
-  { provider: "sambanova", model: "gpt-oss-120b" },
-  { provider: "sambanova", model: "DeepSeek-V3.1" },
-  { provider: "sambanova", model: "Meta-Llama-3.3-70B-Instruct" },
+  // SambaNova: 2026-12-18 확인 결과 카드 등록 없이는 호출이 막혀(402) 목록에서 뺐다 (연결 코드는 providers.ts 에 남아 있음)
   // 아래는 예비: OpenRouter 무료(모든 무료 모델 합쳐 하루 50번), Cloudflare Workers AI 무료(하루 1만 뉴런). 키가 없으면 건너뜀
   { provider: "openrouter", model: "openrouter/free" }, // 그때 쓸 수 있는 무료 모델을 OpenRouter가 골라 줌
   { provider: "openrouter", model: "nvidia/nemotron-3-ultra-550b-a55b:free" },

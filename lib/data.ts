@@ -1,7 +1,8 @@
 // 화면용 데이터 읽기 (공개 읽기 전용 키 사용). 결과는 캐시해 두고, 수집 후 "rankings" 태그로 새로 고친다.
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
-import { alwaysOnFactors, foreignOf, foreignRows, latestShownItems, rowId, rowsOfKind, snapshotPairs, sortWorld, worldAggregate, seriesInfo, rollUpSeries, type LatestItem, type SeriesInfo, type Snap, type WorldAgg } from "@/collector/ranking";
+import { alwaysOnFrom, foreignOf, foreignRows, rowId, rowsOfKind, sortWorld, worldAggregate, rollUpSeries, type LatestItem, type SeriesInfo, type Snap, type WorldAgg } from "@/collector/ranking";
+import { loadBundle, rowsFor, seriesFrom, type BundleIndex } from "@/lib/bundle";
 import { TRENDING, continentOf, type Continent, type Portal } from "@/config/countries";
 import { SOURCE_IDS, SOURCES, isSearch, isTrend, isYoutube, type SourceId } from "@/config/sources";
 import { CATEGORY_POWER, WORLD_POWER, itemScore } from "@/lib/scoring";
@@ -32,8 +33,9 @@ function cacheRankings(tier: Tier = "hot") {
 async function snapshotEntries(tier: Tier): Promise<Record<"latest" | "previous" | "previousOwn", [number, Snap][]>> {
   "use cache";
   cacheRankings(tier);
-  const { latest, previous, previousOwn } = await snapshotPairs(db());
-  return { latest: [...latest], previous: [...previous], previousOwn: [...previousOwn] };
+  const { snaps } = (await loadBundle()).b;
+  const pairs = (list: Snap[]) => list.map((x) => [x.id, x] as [number, Snap]);
+  return { latest: pairs(snaps.latest), previous: pairs(snaps.previous), previousOwn: pairs(snaps.previousOwn) };
 }
 const sharedSnapshots = async (tier: Tier = "hot") => new Map((await snapshotEntries(tier)).latest);
 // 같은 캐시 함수를 한 번만 불러 최신·직전 목록을 함께 받는다 (두 번 부르면 Next가 캐시 안에서 막는다)
@@ -46,12 +48,12 @@ const sharedSnapshotSets = async (own = false, tier: Tier = "hot") => {
 async function foreignEntries(tier: Tier): Promise<string[]> {
   "use cache";
   cacheRankings(tier);
-  const client = db();
+  const ix = await loadBundle();
   const e = await snapshotEntries(tier);
   const out: string[] = [];
   for (const list of [e.latest, e.previous]) {
     const snaps = new Map(list);
-    if (snaps.size) out.push(...foreignRows(await latestShownItems(client, snaps), snaps));
+    if (snaps.size) out.push(...foreignRows(rowsFor(ix, snaps), snaps));
   }
   return out;
 }
@@ -60,21 +62,22 @@ async function foreignEntries(tier: Tier): Promise<string[]> {
 async function alwaysOnEntries(kind: "search" | "trend"): Promise<[string, number][]> {
   "use cache";
   cacheRankings();
-  const client = db();
+  const ix = await loadBundle();
   const snaps = new Map((await snapshotEntries("hot")).latest);
-  const rows = rowsOfKind(await latestShownItems(client, snaps), snaps, kind);
-  return [...(await alwaysOnFactors(client, rows, snaps))];
+  const rows = rowsOfKind(rowsFor(ix, snaps), snaps, kind);
+  const stats = ix.b.alwaysOn?.[kind];
+  return stats ? [...alwaysOnFrom(stats, rows, snaps)] : [];
 }
 
 // 시리즈로 묶인 이슈의 "지금 뜬 것" 하위 항목 이름 (사용자 언어, 없으면 영어 이름)
-async function partTitles(client: ReturnType<typeof db>, info: SeriesInfo, parents: (number | null)[], locale: Locale) {
+function partTitles(ix: BundleIndex, info: SeriesInfo, parents: (number | null)[], locale: Locale) {
   const out = new Map<number, string[]>();
   const want = parents.filter((p): p is number => !!p && info.members.has(p));
   const kids = [...new Set(want.flatMap((p) => info.members.get(p)!))];
   if (!kids.length) return out;
-  const { data } = await client.from("topics").select("id, name, topic_localizations(locale, title)").in("id", kids);
+  const data = kids.map((id) => ix.topic.get(id)).filter((t) => !!t);
   const name = new Map(
-    (data ?? []).map((t) => {
+    data.map((t) => {
       const locs = (t.topic_localizations ?? []) as { locale: string; title: string }[];
       return [t.id, locs.find((l) => l.locale === locale)?.title ?? locs.find((l) => l.locale === "en")?.title ?? t.name];
     }),
@@ -134,7 +137,7 @@ const marketRank = (scope: string) => {
 };
 
 // 이슈별 대표 출처: 순위 점수가 가장 높은 나라·플랫폼 목록과 그 순위
-function topAppearances(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeof latestShownItems>>) {
+function topAppearances(snaps: Map<number, Snap>, rows: LatestItem[]) {
   const all = new Map<string, (TopAppearance & { s: number })[]>();
   for (const r of rows) {
     const snap = snaps.get(r.snapshot_id);
@@ -167,7 +170,7 @@ const plainTop = (a?: TopAppearance & { s: number }) => (a ? { scope: a.scope, s
 // 이슈별 대표 원래 검색어: 실제 검색어 중 가장 많은 나라에서 쓰인 것 (같으면 점수가 높은 것).
 // 유튜브 영상 제목은 검색어가 아니라서 목록에는 쓰지 않는다 (나라 페이지·상세 페이지에는 그대로 보임)
 // 한 나라의 문장형 검색어(예: 바이두 "G20领导人晚宴…")가 여러 나라 이슈의 대표처럼 보이지 않게 한다
-function commonTerms(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeof latestShownItems>>) {
+function commonTerms(snaps: Map<number, Snap>, rows: LatestItem[]) {
   const stats = new Map<string, Map<string, { scopes: Set<string>; s: number; search: boolean }>>();
   for (const r of rows) {
     const snap = snaps.get(r.snapshot_id);
@@ -198,25 +201,15 @@ const HISTORY_HOURS = 72;
 const RULES_SINCE = "2026-12-17T02:35:00Z";
 
 // 최근 종합 순위 기록: 계산 시각(최신순)과 시각별 {이슈 키 → 순위}
-async function rankHistory(client: ReturnType<typeof db>) {
+function rankHistory(ix: BundleIndex) {
   const back = new Date(Date.now() - HISTORY_HOURS * 3600e3).toISOString();
   const since = back > RULES_SINCE ? back : RULES_SINCE;
   const byTime = new Map<string, Map<string, number>>();
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await client
-      .from("global_rankings")
-      .select("computed_at, rank, topic_id, keyword_id")
-      .gte("computed_at", since)
-      .order("computed_at", { ascending: false })
-      .order("rank")
-      .range(from, from + 999);
-    if (error) throw new Error(`순위 기록 조회 실패: ${error.message}`);
-    for (const r of data ?? []) {
-      const m = byTime.get(r.computed_at) ?? new Map<string, number>();
-      m.set(r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`, r.rank);
-      byTime.set(r.computed_at, m);
-    }
-    if (!data || data.length < 1000) break;
+  for (const r of ix.b.history) {
+    if (r.computed_at < since) continue;
+    const m = byTime.get(r.computed_at) ?? new Map<string, number>();
+    m.set(r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`, r.rank);
+    byTime.set(r.computed_at, m);
   }
   const times = [...byTime.keys()].sort().reverse();
   return { times, byTime };
@@ -275,37 +268,24 @@ function coverage(snaps: Map<number, Snap>) {
 export async function getGlobalRanking(locale: Locale, limit: number) {
   "use cache";
   cacheRankings();
-  const client = db();
-  const { data: last } = await client
-    .from("global_rankings")
-    .select("computed_at")
-    .order("computed_at", { ascending: false })
-    .limit(1);
-  const computedAt = last?.[0]?.computed_at as string | undefined;
+  const ix = await loadBundle();
+  const computedAt = ix.b.global?.computedAt;
   if (!computedAt) return { computedAt: null, items: [] as RankItem[], countries: 0, sources: 0 };
 
-  const { data, error } = await client
-    .from("global_rankings")
-    .select(
-      "rank, topic_id, keyword_id, country_count, source_count, topics(id, slug, name, category, topic_localizations(locale, title, summary, tagline)), keywords(id, slug, text, category, topic_id)",
-    )
-    .eq("computed_at", computedAt)
-    .order("rank")
-    .limit(limit);
-  if (error) throw new Error(`순위 조회 실패: ${error.message}`);
-  const history = await rankHistory(client);
+  const data = ix.b.global!.rows.slice(0, limit);
+  const history = rankHistory(ix);
   const snaps = await sharedSnapshots();
   // 대표 출처·원래 검색어도 검색 출처에서만 (트렌드 콘텐츠의 영상 순위가 "○○ 유튜브 2위"로 보이지 않게)
-  const raw = await latestShownItems(client, snaps);
-  const series = await seriesInfo(client, raw);
+  const raw = rowsFor(ix, snaps);
+  const series = seriesFrom(ix, raw);
   const shown = rowsOfKind(rollUpSeries(raw, series), snaps, "search");
   const tops = topAppearances(snaps, shown);
   const terms = commonTerms(snaps, shown);
-  const parts = await partTitles(client, series, (data ?? []).map((r) => r.topic_id), locale);
+  const parts = partTitles(ix, series, data.map((r) => r.topic_id), locale);
 
-  const items: RankItem[] = (data ?? []).map((r) => {
-    const t = r.topics as unknown as TopicRow | null;
-    const k = r.keywords as unknown as KeywordRow | null;
+  const items: RankItem[] = data.map((r) => {
+    const t = (r.topic_id ? ix.topic.get(r.topic_id) : undefined) ?? null;
+    const k = ix.keyword.get(r.keyword_id) ?? null;
     const loc = localize(t, locale);
     const title = loc.title || k?.text || "";
     const key = r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`;
@@ -314,8 +294,8 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
       rank: r.rank,
       slug: t?.slug ?? k?.slug ?? "",
       title,
-      original: parts.has(r.topic_id) ? undefined : originalTerm(terms.has(key) ? terms.get(key) : k?.text, title),
-      parts: parts.get(r.topic_id),
+      original: r.topic_id && parts.has(r.topic_id) ? undefined : originalTerm(terms.has(key) ? terms.get(key) : k?.text, title),
+      parts: r.topic_id ? parts.get(r.topic_id) : undefined,
       summary: loc.summary,
       tagline: loc.tagline,
       category: t?.category ?? k?.category ?? null,
@@ -334,16 +314,16 @@ export async function getGlobalRanking(locale: Locale, limit: number) {
 // 둘 다 3개 나라 이상에서 뜬 것만 (WORLD_MIN_COUNTRIES)
 // - continent: 그 대륙 나라들의 목록만으로, 대륙 안 2개 나라 이상에서 뜬 것 (대륙별 순위)
 async function worldList(kind: "search" | "trend", locale: Locale, limit: number, category?: string, continent?: Continent) {
-  const client = db();
+  const ix = await loadBundle();
   const { snaps, prev: prevSnaps } = await sharedSnapshotSets();
-  const pick = async (list: LatestItem[], from: Map<number, Snap>, info?: SeriesInfo) => {
-    const rs = rowsOfKind(rollUpSeries(list, info ?? (await seriesInfo(client, list))), from, kind);
+  const pick = (list: LatestItem[], from: Map<number, Snap>, info?: SeriesInfo) => {
+    const rs = rowsOfKind(rollUpSeries(list, info ?? seriesFrom(ix, list)), from, kind);
     return continent ? rs.filter((r) => continentOf(from.get(r.snapshot_id)!.scope) === continent) : rs;
   };
   const sortList = (gs: Iterable<WorldAgg>) => (continent ? sortWorld(gs, 2, 1) : sortWorld(gs));
-  const raw = await latestShownItems(client, snaps);
-  const series = await seriesInfo(client, raw);
-  const rows = await pick(raw, snaps, series);
+  const raw = rowsFor(ix, snaps);
+  const series = seriesFrom(ix, raw);
+  const rows = pick(raw, snaps, series);
 
   type G = WorldAgg & { keywordId: number };
   const damp = new Map(await alwaysOnEntries(kind));
@@ -353,25 +333,17 @@ async function worldList(kind: "search" | "trend", locale: Locale, limit: number
     new Map([...worldAggregate(list, from, power, damp)].map(([k, a]) => [k, { ...a, keywordId: a.best.kw } as G]));
   const groups = group(rows, snaps);
   // 직전 수집의 같은 목록 (등락 표시용)
-  const prevGroups = prevSnaps.size ? group(await pick(await latestShownItems(client, prevSnaps), prevSnaps), prevSnaps) : null;
+  const prevGroups = prevSnaps.size ? group(pick(rowsFor(ix, prevSnaps), prevSnaps), prevSnaps) : null;
   const everyGroup = [...groups.values(), ...(prevGroups?.values() ?? [])];
 
   // 이슈 단위 카테고리는 topics, 묶이지 않은 키워드는 keywords에서
   const topicIds = [...new Set(everyGroup.map((g) => g.topicId).filter((x): x is number => !!x))];
   const topics = new Map<number, TopicRow>();
-  for (let i = 0; i < topicIds.length; i += 200) {
-    const { data } = await client
-      .from("topics")
-      .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
-      .in("id", topicIds.slice(i, i + 200));
-    for (const t of (data ?? []) as TopicRow[]) topics.set(t.id, t);
+  for (const id of topicIds) {
+    const t = ix.topic.get(id);
+    if (t) topics.set(id, t);
   }
-  const loneIds = [...new Set(everyGroup.filter((g) => !g.topicId).map((g) => g.keywordId))];
-  const keywords = new Map<number, KeywordRow>();
-  for (let i = 0; i < loneIds.length; i += 200) {
-    const { data } = await client.from("keywords").select("id, slug, text, category, topic_id").in("id", loneIds.slice(i, i + 200));
-    for (const k of (data ?? []) as KeywordRow[]) keywords.set(k.id, k);
-  }
+  const keywords = ix.keyword as Map<number, KeywordRow>;
 
   const catOf = (g: G) => (g.topicId ? topics.get(g.topicId)?.category : keywords.get(g.keywordId)?.category) ?? null;
   const ranked = (gs: Iterable<G>) => sortList([...gs].filter((g) => !category || catOf(g) === category)) as G[];
@@ -382,14 +354,8 @@ async function worldList(kind: "search" | "trend", locale: Locale, limit: number
   const prevRank = prevGroups ? new Map(ranked(prevGroups.values()).map((g, i) => [g.key, i + 1])) : null;
   const tops = topAppearances(snaps, rows);
   const terms = commonTerms(snaps, rows);
-  // 이슈로 묶인 것도 대표 검색어(원래 검색어 표시용)를 읽어 둔다
-  const missing = top.map((g) => g.keywordId).filter((id) => !keywords.has(id));
-  if (missing.length) {
-    const { data } = await client.from("keywords").select("id, slug, text, category, topic_id").in("id", missing);
-    for (const k of (data ?? []) as KeywordRow[]) keywords.set(k.id, k);
-  }
 
-  const parts = await partTitles(client, series, top.map((g) => g.topicId), locale);
+  const parts = partTitles(ix, series, top.map((g) => g.topicId), locale);
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
     const k = keywords.get(g.keywordId);
@@ -443,18 +409,12 @@ const TOP_COUNTRY_POOL = 50;
 export async function getTopCountries(limit: number): Promise<string[]> {
   "use cache";
   cacheRankings("detail");
-  const client = db();
-  const { data: last } = await client.from("global_rankings").select("computed_at").order("computed_at", { ascending: false }).limit(1);
-  if (!last?.[0]) return [];
-  const { data: top } = await client
-    .from("global_rankings")
-    .select("topic_id, keyword_id")
-    .eq("computed_at", last[0].computed_at)
-    .order("rank")
-    .limit(TOP_COUNTRY_POOL);
-  const keys = new Set((top ?? []).map((r) => (r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`)));
+  const ix = await loadBundle();
+  if (!ix.b.global) return [];
+  const top = ix.b.global.rows.slice(0, TOP_COUNTRY_POOL);
+  const keys = new Set(top.map((r) => (r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`)));
   const snaps = await sharedSnapshots("detail");
-  const rows = rowsOfKind(await latestShownItems(client, snaps), snaps, "search");
+  const rows = rowsOfKind(rowsFor(ix, snaps), snaps, "search");
   const scopesByKey = new Map<string, Set<string>>();
   for (const r of rows) {
     const key = r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`;
@@ -475,27 +435,17 @@ export async function getTopCountries(limit: number): Promise<string[]> {
 export async function getLatestComputedAt(): Promise<string | null> {
   "use cache";
   cacheRankings();
-  const { data } = await db().from("global_rankings").select("computed_at").order("computed_at", { ascending: false }).limit(1);
-  return (data?.[0]?.computed_at as string | undefined) ?? null;
+  return (await loadBundle()).b.global?.computedAt ?? null;
 }
 
 // 최신 종합 순위 상위 이슈의 주소 (페이지 미리 만들기용)
 export async function getTopSlugs(limit: number): Promise<string[]> {
   "use cache";
   cacheRankings();
-  const client = db();
-  const { data: last } = await client.from("global_rankings").select("computed_at").order("computed_at", { ascending: false }).limit(1);
-  if (!last?.[0]) return [];
-  const { data } = await client
-    .from("global_rankings")
-    .select("topics(slug), keywords(slug)")
-    .eq("computed_at", last[0].computed_at)
-    .order("rank")
-    .limit(limit);
-  const slugs = (data ?? []).map((r) => {
-    const t = r.topics as unknown as { slug: string } | null;
-    const k = r.keywords as unknown as { slug: string } | null;
-    return t?.slug ?? k?.slug ?? "";
+  const ix = await loadBundle();
+  const slugs = (ix.b.global?.rows ?? []).slice(0, limit).map((r) => {
+    const t = r.topic_id ? ix.topic.get(r.topic_id) : undefined;
+    return t?.slug ?? ix.keyword.get(r.keyword_id)?.slug ?? "";
   });
   return [...new Set(slugs.filter(Boolean))];
 }
@@ -512,7 +462,7 @@ export async function getCountryRanking(
 ) {
   "use cache";
   cacheRankings("country");
-  const client = db();
+  const ix = await loadBundle();
   // 출처 하나만 볼 때는 그 출처의 바로 앞 목록과 (위키백과 탭은 전날과) 비교해 등락을 낸다
   const sets = await sharedSnapshotSets(!!source, "country");
   const all = [...sets.snaps].filter(([, s]) => s.scope === code);
@@ -531,15 +481,10 @@ export async function getCountryRanking(
   // 국내 거주 외국인 검색: 종합에서는 빼고, 구글 트렌드 탭에서는 표시를 붙여 그대로 보여 준다
   const foreign = new Set(await foreignEntries("country"));
   const scoreOf = async (from: Map<number, Snap>) => {
-    const { data, error } = await client
-      .from("snapshot_items")
-      .select("snapshot_id, rank, extra, keywords(id, slug, text, category, topic_id, is_sensitive)")
-      .in("snapshot_id", [...from.keys()])
-      .lte("rank", Math.max(...Object.values(SOURCES).map((s) => s.show)));
-    if (error) throw new Error(`나라별 순위 조회 실패: ${error.message}`);
+    const data = [...from.keys()].flatMap((id) => ix.itemsBySnap.get(id) ?? []);
     const groups = new Map<string, G>();
-    for (const r of data ?? []) {
-      const k = r.keywords as unknown as (KeywordRow & { is_sensitive: boolean }) | null;
+    for (const r of data) {
+      const k = ix.keyword.get(r.keyword_id) ?? null;
       if (!k || k.is_sensitive) continue;
       const src = from.get(r.snapshot_id)!.source_id;
       const s = itemScore(src, r.rank);
@@ -568,21 +513,18 @@ export async function getCountryRanking(
   const pool = category ? sorted : sorted.slice(0, limit);
   const topicIds = pool.map((g) => g.topicId).filter((x): x is number => !!x);
   const topics = new Map<number, TopicRow>();
-  for (let i = 0; i < topicIds.length; i += 200) {
-    const { data: tp } = await client
-      .from("topics")
-      .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
-      .in("id", topicIds.slice(i, i + 200));
-    for (const t of (tp ?? []) as TopicRow[]) topics.set(t.id, t);
+  for (const id of topicIds) {
+    const t = ix.topic.get(id);
+    if (t) topics.set(id, t);
   }
   // 이 목록에 실제로 이슈가 있는 카테고리 (빈 카테고리 탭을 숨기기 위해). 아직 안 읽은 이슈는 카테고리만 읽는다
   const topicCat = new Map<number, string | null>([...topics].map(([id, t]) => [id, t.category]));
   const rest = [
     ...new Set([...sorted, ...(prevSorted ?? [])].map((g) => g.topicId).filter((x): x is number => !!x && !topicCat.has(x))),
   ];
-  for (let i = 0; i < rest.length; i += 200) {
-    const { data: tc } = await client.from("topics").select("id, category").in("id", rest.slice(i, i + 200));
-    for (const t of tc ?? []) topicCat.set(t.id, t.category);
+  for (const id of rest) {
+    const t = ix.topic.get(id);
+    if (t) topicCat.set(id, t.category);
   }
   const catOf = (g: (typeof sorted)[number]) => (g.topicId && topicCat.get(g.topicId)) || g.keyword.category;
   const categories = [...new Set(sorted.map(catOf).filter((x): x is string => !!x))];
@@ -621,100 +563,130 @@ export async function getCountryRanking(
 export type Appearance = { scope: string; source: SourceId; rank: number; traffic?: string | null; foreign?: boolean };
 export type NewsItem = { title: string; publisher: string | null; url: string };
 
-// 이슈 상세: 설명, 검색된 곳, 관련 뉴스
-export async function getTopicDetail(slug: string, locale: Locale) {
-  "use cache";
-  cacheRankings("detail");
-  const client = db();
+// 이슈 상세의 바탕: 이슈·검색어·시리즈·뉴스. 데이터 파일에 있으면 그것으로, 없으면(오래된 이슈) 데이터베이스에서
+type DetailBase = {
+  topic: TopicRow | null;
+  keywords: (KeywordRow & { is_sensitive?: boolean })[];
+  children: { slug: string; title: string; summary: string | null }[];
+  series: { slug: string; title: string } | null;
+  lastSeen: string | null;
+  everRanked: boolean; // 전 세계 순위에 오른 적이 있는지 (검색엔진에 낼 만한 이슈인지)
+  news: { title: string; publisher: string | null; url: string; published_at: string | null }[]; // 최신순
+};
 
+function detailFromBundle(ix: BundleIndex, slug: string, locale: Locale): DetailBase | null {
+  const kw = ix.keywordBySlug.get(slug);
+  const t = ix.topicBySlug.get(slug) ?? (kw?.topic_id ? ix.topic.get(kw.topic_id) : undefined);
+  if (!t && !kw) return null;
+  if (!t) return { topic: null, keywords: [kw!], children: [], series: null, lastSeen: null, everRanked: false, news: newsOf(ix, [kw!.id]) };
+  const kids = [...(ix.childrenOf.get(t.id) ?? [])].sort((a, b) => (b.last_seen_at ?? "").localeCompare(a.last_seen_at ?? "")).slice(0, 10);
+  const children = kids.map((k) => {
+    const l = localize(k, locale);
+    return { slug: k.slug, title: l.title || k.name, summary: l.summary };
+  });
+  const p = t.parent_id ? ix.topic.get(t.parent_id) : undefined;
+  const ids = new Set([t.id, ...kids.map((k) => k.id)]);
+  const keywords = ix.b.keywords.filter((k) => k.topic_id && ids.has(k.topic_id));
+  return {
+    topic: t,
+    keywords,
+    children,
+    series: p ? { slug: p.slug, title: localize(p, locale).title || p.name } : null,
+    lastSeen: t.last_seen_at,
+    everRanked: ix.everRanked.has(t.id),
+    news: newsOf(ix, keywords.map((k) => k.id)),
+  };
+}
+function newsOf(ix: BundleIndex, ids: number[]) {
+  return ids.flatMap((id) => ix.newsByKeyword.get(id) ?? []).sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
+}
+
+// 데이터베이스에서 (데이터 파일에 없는 오래된 이슈). 읽지 못하면 오류를 내서, 이미 만든 화면을 빈 화면으로 바꾸지 않게 한다
+async function detailFromDb(slug: string, locale: Locale): Promise<DetailBase | null> {
+  const client = db();
+  const ok = <T,>(r: { data: T; error: { message: string } | null }) => {
+    if (r.error) throw new Error(`이슈 상세 조회 실패: ${r.error.message}`);
+    return r.data;
+  };
   let topic: TopicRow | null = null;
-  let keywords: KeywordRow[] = [];
-  const { data: t } = await client
-    .from("topics")
-    .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
-    .eq("slug", slug)
-    .maybeSingle();
+  let keywords: DetailBase["keywords"] = [];
+  const cols = "id, slug, name, category, topic_localizations(locale, title, summary, tagline)";
+  const t = ok(await client.from("topics").select(cols).eq("slug", slug).maybeSingle());
   if (t) topic = t as TopicRow;
   else {
-    const { data: k } = await client.from("keywords").select("id, slug, text, category, topic_id").eq("slug", slug).maybeSingle();
+    const k = ok(await client.from("keywords").select("id, slug, text, category, topic_id").eq("slug", slug).maybeSingle());
     if (!k) return null;
-    if (k.topic_id) {
-      const { data: t2 } = await client
-        .from("topics")
-        .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
-        .eq("id", k.topic_id)
-        .maybeSingle();
-      topic = (t2 as TopicRow) ?? null;
-    }
+    if (k.topic_id) topic = (ok(await client.from("topics").select(cols).eq("id", k.topic_id).maybeSingle()) as TopicRow | null) ?? null;
     if (!topic) keywords = [k as KeywordRow];
   }
-  // 시리즈: 이 이슈의 하위 항목들(이 이슈가 시리즈일 때)과 상위 시리즈(이 이슈가 한 편일 때)
-  const children: { slug: string; title: string; summary: string | null }[] = [];
-  let series: { slug: string; title: string } | null = null;
+  const children: DetailBase["children"] = [];
+  let series: DetailBase["series"] = null;
   let lastSeen: string | null = null;
-  let everRanked = false; // 전 세계 순위에 오른 적이 있는지 (검색엔진에 낼 만한 이슈인지)
+  let everRanked = false;
   if (topic) {
-    const { data: kids, error: kidsError } = await client
-      .from("topics")
-      .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
-      .eq("parent_id", topic.id)
-      .order("last_seen_at", { ascending: false })
-      .limit(10);
+    const { data: kids, error: kidsError } = await client.from("topics").select(cols).eq("parent_id", topic.id).order("last_seen_at", { ascending: false }).limit(10);
     if (!kidsError)
       for (const k of (kids ?? []) as TopicRow[]) {
         const l = localize(k, locale);
         children.push({ slug: k.slug, title: l.title || k.name, summary: l.summary });
       }
-    const { data: self } = await client.from("topics").select("parent_id, last_seen_at").eq("id", topic.id).maybeSingle();
+    const self = ok(await client.from("topics").select("parent_id, last_seen_at").eq("id", topic.id).maybeSingle());
     lastSeen = (self?.last_seen_at as string | null) ?? null;
-    const { data: ranked } = await client.from("global_rankings").select("rank").eq("topic_id", topic.id).limit(1);
-    everRanked = !!ranked?.length;
+    everRanked = !!ok(await client.from("global_rankings").select("rank").eq("topic_id", topic.id).limit(1))?.length;
     if (self?.parent_id) {
-      const { data: p } = await client
-        .from("topics")
-        .select("id, slug, name, category, topic_localizations(locale, title, summary, tagline)")
-        .eq("id", self.parent_id)
-        .maybeSingle();
+      const p = ok(await client.from("topics").select(cols).eq("id", self.parent_id).maybeSingle());
       if (p) series = { slug: p.slug, title: localize(p as TopicRow, locale).title || p.name };
     }
     const ids = [topic.id, ...((kids ?? []) as { id: number }[]).map((k) => k.id)];
-    const { data: ks } = await client
-      .from("keywords")
-      .select("id, slug, text, category, topic_id, is_sensitive")
-      .in("topic_id", ids)
-      .limit(400);
-    keywords = (ks ?? []) as KeywordRow[];
+    keywords = (ok(await client.from("keywords").select("id, slug, text, category, topic_id, is_sensitive").in("topic_id", ids).limit(400)) ?? []) as DetailBase["keywords"];
   }
-  // "검색된 곳"에는 목록에서 실제로 보이는 검색어만 (민감 표시로 목록에서 숨긴 검색어의 순위는 빼야 눌렀을 때 순위가 맞는다)
-  const ids = keywords.filter((k) => !(k as KeywordRow & { is_sensitive?: boolean }).is_sensitive).map((k) => k.id);
+  const ids = keywords.map((k) => k.id);
+  const news = ids.length
+    ? (ok(
+        await client
+          .from("news_links")
+          .select("title, publisher, url, published_at")
+          .in("keyword_id", ids)
+          .order("published_at", { ascending: false, nullsFirst: false })
+          .limit(20),
+      ) ?? [])
+    : [];
+  return { topic, keywords, children, series, lastSeen, everRanked, news };
+}
 
+// 이슈 상세: 설명, 검색된 곳, 관련 뉴스
+export async function getTopicDetail(slug: string, locale: Locale) {
+  "use cache";
+  cacheRankings("detail");
+  const ix = await loadBundle();
+  const base = detailFromBundle(ix, slug, locale) ?? (await detailFromDb(slug, locale));
+  if (!base) return null;
+  const { topic, keywords, children, series, lastSeen, everRanked } = base;
+  // "검색된 곳"에는 목록에서 실제로 보이는 검색어만 (민감 표시로 목록에서 숨긴 검색어의 순위는 빼야 눌렀을 때 순위가 맞는다)
+  const ids = new Set(keywords.filter((k) => !k.is_sensitive).map((k) => k.id));
+
+  // 지금 목록의 항목은 모두 데이터 파일에 있다
   const snaps = await sharedSnapshots("detail");
   const appearances: Appearance[] = [];
   // '직접 검색하기'용: 각 출처에서 실제로 뜬 것 (영상 주소, 위키백과 문서 주소, 검색어 원문)
   const hits: { scope: string; source: SourceId; rank: number; url: string | null; project: string | null; term: string }[] = [];
-  if (ids.length && snaps.size) {
-    const { data: items } = await client
-      .from("snapshot_items")
-      .select("snapshot_id, rank, url, raw_title, traffic, extra, keywords(text)")
-      .in("keyword_id", ids)
-      .in("snapshot_id", [...snaps.keys()]);
+  if (ids.size && snaps.size) {
+    const items = [...snaps.keys()].flatMap((id) => ix.itemsBySnap.get(id) ?? []).filter((r) => ids.has(r.keyword_id));
     const seen = new Set<string>();
     const foreign = foreignOf(
-      (items ?? []).map((r) => {
+      items.map((r) => {
         const s = snaps.get(r.snapshot_id)!;
         return { id: rowId(r), key: "this", scope: s.scope, source: s.source_id, text: r.raw_title };
       }),
     );
-    for (const r of (items ?? []).sort((a, b) => a.rank - b.rank)) {
+    for (const r of items.sort((a, b) => a.rank - b.rank)) {
       const s = snaps.get(r.snapshot_id)!;
       if (r.rank > SOURCES[s.source_id].show) continue;
       const key = `${s.source_id}|${s.scope}`;
       if (seen.has(key)) continue;
       seen.add(key);
       appearances.push({ scope: s.scope, source: s.source_id, rank: r.rank, traffic: trendsTraffic(s.source_id, r.traffic), foreign: foreign.has(rowId(r)) || undefined });
-      const extra = (r.extra ?? {}) as { project?: string };
-      const kw = r.keywords as unknown as { text: string } | null;
-      hits.push({ scope: s.scope, source: s.source_id, rank: r.rank, url: r.url, project: extra.project ?? null, term: kw?.text ?? "" });
+      hits.push({ scope: s.scope, source: s.source_id, rank: r.rank, url: r.url, project: r.extra.project ?? null, term: ix.keyword.get(r.keyword_id)?.text ?? "" });
     }
     const order = (a: { rank: number; source: SourceId }, b: { rank: number; source: SourceId }) =>
       a.rank - b.rank || SOURCES[b.source].weight - SOURCES[a.source].weight;
@@ -723,19 +695,11 @@ export async function getTopicDetail(slug: string, locale: Locale) {
   }
 
   const news: NewsItem[] = [];
-  if (ids.length) {
-    const { data: nl } = await client
-      .from("news_links")
-      .select("title, publisher, url, published_at")
-      .in("keyword_id", ids)
-      .order("published_at", { ascending: false, nullsFirst: false })
-      .limit(20);
-    const titles = new Set<string>();
-    for (const n of nl ?? []) {
-      if (titles.has(n.title) || news.length >= 5) continue;
-      titles.add(n.title);
-      news.push({ title: n.title, publisher: n.publisher, url: n.url });
-    }
+  const titles = new Set<string>();
+  for (const n of base.news.slice(0, 20)) {
+    if (titles.has(n.title) || news.length >= 5) continue;
+    titles.add(n.title);
+    news.push({ title: n.title, publisher: n.publisher, url: n.url });
   }
 
   const loc = localize(topic, locale);

@@ -20,7 +20,8 @@ import { processPendingKeywords } from "./ai/process";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
 import { pingIndexNow } from "./indexnow";
-import { computeGlobalRanking } from "./ranking";
+import { computeGlobalRanking, enableItemMemo } from "./ranking";
+import { buildBundle, previousBundle, seedFromBundle, uploadBundle } from "./bundle";
 import { adminClient, finishRun, lastOkRunAt, saveList, startRun, type RankedItem } from "./store";
 import { baidu } from "./sources/baidu";
 import { googleTrends } from "./sources/googleTrends";
@@ -158,6 +159,12 @@ async function main() {
       : [{ source: mods[i].id, scope: "*", status: "failed" as const, count: 0, error: String(s.reason) }],
   );
 
+  // 수집이 끝났으니 이번 실행 동안 목록·항목은 한 번만 읽어 같이 쓴다 (Supabase 전송량 절약, collector/ranking.ts)
+  enableItemMemo();
+  // 지난 데이터 파일에 이미 있는 목록 항목·7일 기록은 다시 읽지 않는다 (collector/bundle.ts)
+  const prevBundle = db && !DRY ? await previousBundle() : null;
+  if (prevBundle) seedFromBundle(prevBundle);
+
   console.log("\n=== 수집 결과 ===");
   for (const id of new Set(results.map((r) => r.source))) {
     const rs = results.filter((r) => r.source === id);
@@ -269,6 +276,17 @@ async function main() {
         console.log(`30일 지난 유튜브 정보 정리: 항목 ${c.youtubeItems}개, 검색어 ${c.youtubeKeywords}개`);
     } catch (e) {
       console.log(`오래된 기록 정리 실패: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  // 화면용 데이터 파일을 R2에 올린다 (사이트는 데이터베이스 대신 이것을 읽는다, lib/bundle.ts). 새로 고침 신호보다 먼저
+  if (db && !DRY) {
+    try {
+      const t = Date.now();
+      const up = await uploadBundle(await buildBundle(db, prevBundle));
+      console.log(up ? `데이터 파일 올림: ${(up.bytes / 1024).toFixed(0)}KB (${((Date.now() - t) / 1000).toFixed(0)}초)` : "데이터 파일: R2 열쇠가 없어 건너뜀");
+    } catch (e) {
+      console.log(`데이터 파일 실패: ${e instanceof Error ? e.message : e}`);
     }
   }
 

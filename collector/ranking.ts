@@ -33,7 +33,18 @@ export async function latestSnapshots(db: SupabaseClient): Promise<Map<number, S
 // 너무 오래전 것은 비교하지 않는다: 1시간 소스 4시간, 하루 소스 2일
 const PREV_MIN_GAP_MS = 45 * 60e3;
 type SnapMap = Map<number, Snap>;
-export async function snapshotPairs(db: SupabaseClient): Promise<{ latest: SnapMap; previous: SnapMap; previousOwn: SnapMap }> {
+// 수집기 안에서는 수집이 끝난 뒤 목록이 더 생기지 않으므로 한 번만 읽는다 (enableItemMemo 와 함께 켜짐)
+type Pairs = { latest: SnapMap; previous: SnapMap; previousOwn: SnapMap };
+let pairsMemo: Promise<Pairs> | null = null;
+export async function snapshotPairs(db: SupabaseClient): Promise<Pairs> {
+  if (!itemMemo) return readSnapshotPairs(db);
+  pairsMemo ??= readSnapshotPairs(db).catch((e) => {
+    pairsMemo = null;
+    throw e;
+  });
+  return pairsMemo;
+}
+async function readSnapshotPairs(db: SupabaseClient): Promise<Pairs> {
   const lists = new Map<string, Snap[]>(); // 출처·지역별, 최신순
   const maxGap = new Map<SourceId, number>();
   // 소스마다 따로, 페이지를 나눠 읽는다 (한 번에 1000행까지만 오므로)
@@ -76,9 +87,70 @@ export async function snapshotPairs(db: SupabaseClient): Promise<{ latest: SnapM
   return { latest: byId(latest), previous: byId(previous), previousOwn: byId(previousOwn) };
 }
 
+// 수집기 안에서는 목록 항목을 한 번만 읽어 같이 쓴다 (Supabase 전송량 절약). 키워드 정보(이슈 묶음·AI 상태)는
+// AI 정리 중에 바뀌므로 부를 때마다 새로 읽는다. 사이트(Next 서버)에서는 켜지 않는다 (시간이 지나도 안 바뀌므로)
+export type BareItem = Omit<LatestItem, "keywords"> & { url: string | null };
+// 수집기에서 읽은 항목에는 주소(url)도 있다 (데이터 파일용)
+export type ShownItem = LatestItem & { url?: string | null };
+let itemMemo: Map<number, BareItem[]> | null = null;
+export function enableItemMemo() {
+  itemMemo ??= new Map();
+}
+// 지난 데이터 파일에 이미 있는 목록의 항목은 다시 읽지 않는다 (목록은 저장된 뒤 바뀌지 않는다)
+export function seedItemMemo(items: BareItem[], snapIds: Iterable<number>) {
+  enableItemMemo();
+  for (const id of snapIds) if (!itemMemo!.has(id)) itemMemo!.set(id, []);
+  for (const it of items) itemMemo!.get(it.snapshot_id)?.push(it);
+}
+type KwJoin = NonNullable<LatestItem["keywords"]>;
+async function keywordJoin(db: SupabaseClient, ids: number[]): Promise<Map<number, KwJoin>> {
+  const out = new Map<number, KwJoin>();
+  const uniq = [...new Set(ids)];
+  for (let i = 0; i < uniq.length; i += 200) {
+    const { data, error } = await db
+      .from("keywords")
+      .select("id, text, is_sensitive, topic_id, ai_status, ai_attempts")
+      .in("id", uniq.slice(i, i + 200));
+    if (error) throw new Error(`키워드 조회 실패: ${error.message}`);
+    for (const k of data ?? []) out.set(k.id, { text: k.text, is_sensitive: k.is_sensitive, topic_id: k.topic_id, ai_status: k.ai_status, ai_attempts: k.ai_attempts });
+  }
+  return out;
+}
+async function latestShownItemsMemo(db: SupabaseClient, snaps: Map<number, Snap>, memo: Map<number, BareItem[]>): Promise<LatestItem[]> {
+  const need = [...snaps.keys()].filter((id) => !memo.has(id));
+  const maxShow = Math.max(...Object.values(SOURCES).map((s) => s.show));
+  for (let i = 0; i < need.length; i += 100) {
+    const part = need.slice(i, i + 100);
+    for (const id of part) memo.set(id, []);
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await db
+        .from("snapshot_items")
+        .select("snapshot_id, rank, keyword_id, raw_title, traffic, url, extra")
+        .in("snapshot_id", part)
+        .lte("rank", maxShow)
+        .order("snapshot_id")
+        .order("rank")
+        .range(from, from + PAGE - 1);
+      if (error) {
+        for (const id of part) memo.delete(id);
+        throw new Error(`순위 항목 조회 실패: ${error.message}`);
+      }
+      for (const r of (data ?? []) as BareItem[]) memo.get(r.snapshot_id)!.push(r);
+      if (!data || data.length < PAGE) break;
+    }
+  }
+  const bare = [...snaps.keys()]
+    .sort((a, b) => a - b)
+    .flatMap((id) => memo.get(id) ?? [])
+    .filter((r) => r.rank <= SOURCES[snaps.get(r.snapshot_id)!.source_id].show);
+  const kw = await keywordJoin(db, bare.map((r) => r.keyword_id));
+  return bare.map((r) => ({ ...r, keywords: kw.get(r.keyword_id) ?? null }));
+}
+
 // 최근 목록의 화면 표시 범위(소스별 show) 안에 있는 항목들
 export async function latestShownItems(db: SupabaseClient, snaps: Map<number, Snap>): Promise<LatestItem[]> {
   if (!snaps.size) return [];
+  if (itemMemo) return latestShownItemsMemo(db, snaps, itemMemo);
   const maxShow = Math.max(...Object.values(SOURCES).map((s) => s.show));
   const rows: LatestItem[] = [];
   for (let from = 0; ; from += PAGE) {
@@ -158,21 +230,11 @@ const ALWAYS_LOOKBACK_DAYS = 7;
 const ALWAYS_DAYS = 5;
 export const ALWAYS_FACTOR = 0.3;
 const RISING_RATIO = 2;
-export async function alwaysOnFactors(
-  db: SupabaseClient,
-  rows: LatestItem[],
-  snaps: Map<number, Snap>,
-  minDays = ALWAYS_DAYS, // 시험용으로만 바꾼다
-): Promise<Map<string, number>> {
-  const keyOf = (keyword: number, topic: number | null | undefined) => (topic ? `t${topic}` : `k${keyword}`);
-  const nowLists = new Map<string, Set<number>>();
-  for (const r of rows) {
-    if (!snaps.has(r.snapshot_id)) continue;
-    const k = keyOf(r.keyword_id, r.keywords?.topic_id);
-    (nowLists.get(k) ?? nowLists.set(k, new Set()).get(k)!).add(r.snapshot_id);
-  }
-  // 날짜별 표본 목록 (지금 계산하는 것과 같은 종류의 출처만: 검색 순위면 검색 출처만)
-  const kinds = new Set([...rows].map((r) => snaps.get(r.snapshot_id)).filter(Boolean).map((s) => SOURCES[s!.source_id].kind));
+// 지난 7일 표본 기록 (이슈 → 있던 날들, 있던 목록 수). 하루 동안 바뀌지 않으므로
+// 수집기는 하루에 한 번만 읽어 데이터 파일(lib/bundle.ts)에 넣어 두고 다시 쓴다 (Supabase 전송량 절약)
+export type AlwaysStats = { day: string; days: [string, number[]][]; lists: [string, number][] };
+const keyOf = (keyword: number, topic: number | null | undefined) => (topic ? `t${topic}` : `k${keyword}`);
+export async function alwaysOnHistory(db: SupabaseClient, kind: "search" | "trend"): Promise<AlwaysStats> {
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
   const snapDay = new Map<number, number>(); // 목록 id → 며칠 전
@@ -189,7 +251,7 @@ export async function alwaysOnFactors(
     const seen = new Set<string>();
     for (const s of (data ?? []) as Snap[]) {
       const k = `${s.source_id}|${s.scope}`;
-      if (seen.has(k) || !kinds.has(SOURCES[s.source_id]?.kind)) continue; // 그날 출처·나라마다 하나만
+      if (seen.has(k) || SOURCES[s.source_id]?.kind !== kind) continue; // 그날 출처·나라마다 하나만
       seen.add(k);
       snapDay.set(s.id, d);
     }
@@ -218,14 +280,56 @@ export async function alwaysOnFactors(
       if (!data || data.length < PAGE) break;
     }
   }
+  return { day: today.toISOString().slice(0, 10), days: [...days].map(([k, ds]) => [k, [...ds]]), lists: [...lists] };
+}
+
+// 지난 7일 기록 + 지금 목록 → 늘 있는 항목의 감점 비율 (계산만, 데이터베이스를 읽지 않는다)
+export function alwaysOnFrom(stats: AlwaysStats, rows: LatestItem[], snaps: Map<number, Snap>, minDays = ALWAYS_DAYS): Map<string, number> {
+  const nowLists = new Map<string, Set<number>>();
+  for (const r of rows) {
+    if (!snaps.has(r.snapshot_id)) continue;
+    const k = keyOf(r.keyword_id, r.keywords?.topic_id);
+    (nowLists.get(k) ?? nowLists.set(k, new Set()).get(k)!).add(r.snapshot_id);
+  }
+  const lists = new Map(stats.lists);
   const factors = new Map<string, number>();
-  for (const [k, ds] of days) {
-    if (ds.size < minDays || !nowLists.has(k)) continue;
-    const usual = lists.get(k)! / ds.size;
+  for (const [k, ds] of stats.days) {
+    if (ds.length < minDays || !nowLists.has(k)) continue;
+    const usual = lists.get(k)! / ds.length;
     if (nowLists.get(k)!.size >= usual * RISING_RATIO) continue; // 새로 급상승
     factors.set(k, ALWAYS_FACTOR);
   }
   return factors;
+}
+
+// 같은 수집 안에서는 7일 기록을 한 번만 읽는다 (종류별). 오늘 만든 지난 데이터 파일의 기록이 있으면 그것을 쓴다
+const historyMemo = new Map<string, Promise<AlwaysStats>>();
+export function seedAlwaysOn(kind: "search" | "trend", stats: AlwaysStats) {
+  if (stats.day === new Date().toISOString().slice(0, 10) && !historyMemo.has(kind)) historyMemo.set(kind, Promise.resolve(stats));
+}
+export function alwaysOnHistoryOnce(db: SupabaseClient, kind: "search" | "trend"): Promise<AlwaysStats> {
+  const hit = historyMemo.get(kind);
+  if (hit) return hit;
+  const p = alwaysOnHistory(db, kind);
+  historyMemo.set(kind, p);
+  p.catch(() => historyMemo.delete(kind));
+  return p;
+}
+
+export async function alwaysOnFactors(
+  db: SupabaseClient,
+  rows: LatestItem[],
+  snaps: Map<number, Snap>,
+  minDays = ALWAYS_DAYS, // 시험용으로만 바꾼다
+): Promise<Map<string, number>> {
+  // 지금 목록의 종류 (검색 순위면 검색 출처만). 두 종류가 섞여 있으면 둘 다
+  const kinds = [...new Set([...rows].map((r) => snaps.get(r.snapshot_id)).filter(Boolean).map((s) => SOURCES[s!.source_id].kind))] as ("search" | "trend")[];
+  const out = new Map<string, number>();
+  for (const kind of kinds) {
+    const stats = await alwaysOnHistoryOnce(db, kind);
+    for (const [k, v] of alwaysOnFrom(stats, rows, snaps, minDays)) out.set(k, v);
+  }
+  return out;
 }
 
 // 전 세계 목록에는 여러 나라가 함께 관심을 가진 것만 넣는다 (한 나라만의 이슈는 그 나라 페이지에서 보인다)

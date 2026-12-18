@@ -11,7 +11,7 @@ import { sleep } from "../lib/http";
 import { toSlug } from "../normalize";
 import { latestShownItems, latestSnapshots } from "../ranking";
 import { gdeltNews, mapLimit, wikiIntro, youtubeDescriptions } from "./evidence";
-import { POLITICS, callJson, isCnModel } from "./providers";
+import { callJson } from "./providers";
 
 type Input = {
   id: number;
@@ -255,9 +255,6 @@ export async function processPendingKeywords(
       if (v) ok.push(v);
       else bad.push(input.id);
     }
-    // 중국 본토 모델이 쓴 정치·사회 설명은 버린다 (묶기·이름은 그대로). 설명이 없으면 화면에 설명을 보이지 않는다
-    if (isCnModel(result.model))
-      for (const o of ok) if (o.category === POLITICS) for (const l of Object.keys(o.locales)) o.locales[l].summary = "";
 
     const { error } = await db.rpc("apply_ai_results", { p_model: result.model, p_items: ok, p_failed: bad });
     if (error) throw new Error(`AI 결과 저장 실패: ${error.message}`);

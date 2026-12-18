@@ -37,7 +37,7 @@ Never write Korean (Hangul) in any of these languages.
 Return JSON {"items":[...]} with one object per input topic_id.`;
 }
 
-// 정치·사회 이슈 (중국 본토 모델을 쓰지 않는다, providers.ts)
+// 정치·사회 이슈 (중국 본토 모델에게 중국어 번역을 맡기지 않는다, providers.ts)
 async function politicalIds(db: SupabaseClient, ids: number[]): Promise<Set<number>> {
   const out = new Set<number>();
   for (let i = 0; i < ids.length; i += 200) {
@@ -116,10 +116,18 @@ export async function translateTopics(db: SupabaseClient): Promise<{ done: numbe
   const political = await politicalIds(db, targets);
   let done = 0;
   let model: string | undefined;
+  let mainDown = false; // 다른 모델이 모두 막힘 → 이후로는 중국어만 중국 본토 모델로
   for (let i = 0; i < targets.length; i += BATCH) {
     if (Date.now() > until - 30_000) break;
-    const batch = targets.slice(i, i + BATCH);
-    const langs = [...new Set(batch.flatMap((id) => missing.get(id)!))];
+    let batch = targets.slice(i, i + BATCH);
+    let langs = [...new Set(batch.flatMap((id) => missing.get(id)!))];
+    let cnOk = false;
+    if (mainDown) {
+      batch = batch.filter((id) => missing.get(id)!.includes("zh") && !political.has(id));
+      if (!batch.length) continue;
+      langs = ["zh"];
+      cnOk = true;
+    }
     const input = batch.map((id) => {
       const m = rows.get(id)!;
       const en = m.get("en")!;
@@ -131,10 +139,16 @@ export async function translateTopics(db: SupabaseClient): Promise<{ done: numbe
     });
     let parsed: { items?: Record<string, unknown>[] } = {};
     try {
-      const res = await callJson(system(langs), JSON.stringify({ topics: input }), until, { noCn: batch.some((id) => political.has(id)) });
+      const res = await callJson(system(langs), JSON.stringify({ topics: input.filter((x) => batch.includes(x.topic_id)) }), until, { cnOk });
       model = res.model;
       parsed = JSON.parse(res.text);
     } catch (e) {
+      if (!mainDown && langs.includes("zh")) {
+        console.log(`  번역: 다른 모델이 모두 막혀 중국어만 중국 본토 모델로 계속 — ${e instanceof Error ? e.message.slice(0, 120) : e}`);
+        mainDown = true;
+        i -= BATCH; // 같은 묶음을 중국어만 다시
+        continue;
+      }
       console.log(`  번역 중단: ${e instanceof Error ? e.message : e}`);
       break;
     }
@@ -144,7 +158,7 @@ export async function translateTopics(db: SupabaseClient): Promise<{ done: numbe
       const need = missing.get(id);
       if (!need || !batch.includes(id)) continue;
       const enTag = rows.get(id)!.get("en")!.tagline ?? "";
-      for (const l of need) {
+      for (const l of need.filter((x) => langs.includes(x))) {
         const v = (o[l] ?? {}) as Record<string, unknown>;
         const title = clean(v.title);
         if (!title || title.length > 120) continue; // 이상한 답은 버리고 다음 수집 때 다시

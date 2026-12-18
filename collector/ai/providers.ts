@@ -147,9 +147,8 @@ async function callModel(ctx: Ctx, spec: ModelSpec, system: string, user: string
   }
 }
 // 중국 본토 모델: 법에 따라 정치 주제(대만·홍콩·톈안먼·지도자 등)에서 답을 거부하거나 한쪽 시각으로 쓸 수 있다.
-// 그래서 맨 뒤 예비용으로만 두고, 정치·사회 이슈의 설명·문구·번역에는 쓰지 않는다 (noCn, 또는 결과에서 설명을 비운다)
+// 그래서 중국어 번역에만 쓴다 (cnOk: translate.ts 가 다른 모델이 모두 막혔을 때 정치·사회가 아닌 이슈의 중국어만 맡긴다)
 const CN_PROVIDERS = new Set<string>(["zhipu", "hunyuan", "qianfan"]);
-export const isCnModel = (model: string) => (AI_MODELS as readonly ModelSpec[]).some((s) => s.model === model && CN_PROVIDERS.has(s.provider));
 export const POLITICS = "politics-society";
 
 // 설정된 순서대로 시도. 성공한 모델 이름과 응답, 그 앞에서 실패한 모델들의 오류를 돌려준다.
@@ -158,11 +157,11 @@ export async function callJson(
   system: string,
   user: string,
   untilMs?: number,
-  opts: { noCn?: boolean } = {},
+  opts: { cnOk?: boolean } = {},
 ): Promise<{ model: string; text: string; skipped: string[] }> {
   const ctx: Ctx = { deadline: Math.min(untilMs ?? Infinity, Date.now() + CALL_BUDGET_MS) };
   const errors: string[] = [];
-  for (const spec of (AI_MODELS as readonly ModelSpec[]).filter((s) => hasKey(s.provider) && !(opts.noCn && CN_PROVIDERS.has(s.provider)))) {
+  for (const spec of (AI_MODELS as readonly ModelSpec[]).filter((s) => hasKey(s.provider) && (opts.cnOk || !CN_PROVIDERS.has(s.provider)))) {
     if ((resting.get(spec.model) ?? 0) > Date.now()) continue; // 한도에 걸려 쉬는 중
     if (remainingOf(ctx) < 10_000) {
       errors.push("시간 초과");

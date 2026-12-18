@@ -1,4 +1,4 @@
-// AI 호출: Gemini / Groq / OpenRouter / Cloudflare. 응답은 JSON 문자열. 키는 헤더로만 보낸다.
+// AI 호출: Gemini / Groq / Mistral / SambaNova / OpenRouter / Cloudflare. 응답은 JSON 문자열. 키는 헤더로만 보낸다.
 // 일시적 오류(혼잡 503, 서버 5xx, 시간 초과)는 같은 모델로 잠시 후 다시 시도한다.
 // 한도 초과(429)는 다시 하지 않고, 그 모델을 잠시 쉬게 한 뒤 바로 다음 모델로 넘어간다.
 import { AI_MODELS } from "../../config/ai";
@@ -85,6 +85,8 @@ async function callGemini(ctx: Ctx, model: string, system: string, user: string)
 // OpenAI 방식 API를 쓰는 서비스 (주소와 키 이름만 다르다)
 const OPENAI_COMPAT = {
   groq: { name: "Groq", key: "GROQ_API_KEY", url: () => "https://api.groq.com/openai/v1/chat/completions" },
+  mistral: { name: "Mistral", key: "MISTRAL_API_KEY", url: () => "https://api.mistral.ai/v1/chat/completions" },
+  sambanova: { name: "SambaNova", key: "SAMBANOVA_API_KEY", url: () => "https://api.sambanova.ai/v1/chat/completions" },
   openrouter: { name: "OpenRouter", key: "OPENROUTER_API_KEY", url: () => "https://openrouter.ai/api/v1/chat/completions" },
   cloudflare: {
     name: "Cloudflare",

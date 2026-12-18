@@ -31,6 +31,23 @@ async function main() {
     console.log(`${res.ok ? "OK  " : "FAIL"} Groq (HTTP ${res.status}) 모델 ${ids.length}개`);
     console.log("  " + ids.join(", "));
   }
+
+  // OpenAI 방식 서비스: 모델 목록만 받아 본다
+  for (const [name, env, url] of [
+    ["Mistral", "MISTRAL_API_KEY", "https://api.mistral.ai/v1/models"],
+    ["SambaNova", "SAMBANOVA_API_KEY", "https://api.sambanova.ai/v1/models"],
+  ] as const) {
+    const key = process.env[env]?.trim();
+    if (!key) {
+      console.log(`FAIL ${env} 비어 있음`);
+      continue;
+    }
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${key}` } });
+    const body = (await res.json().catch(() => ({}))) as { data?: { id: string }[] };
+    const ids = (body.data ?? []).map((m) => m.id);
+    console.log(`${res.ok ? "OK  " : "FAIL"} ${name} (HTTP ${res.status}) 모델 ${ids.length}개`);
+    console.log("  " + ids.join(", "));
+  }
 }
 
 main().catch((e) => console.log("실행 오류 —", e instanceof Error ? e.message : e));

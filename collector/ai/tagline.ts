@@ -18,6 +18,7 @@ For each topic return {"id", ${LOCALES.map((l) => `"${l}"`).join(", ")}} where e
 1) Prefer WHY it trends now. Look hard for a recent event in the evidence first: news headlines, a death or birth date close to "today" in the Wikipedia intro, a release, match, election or announcement (e.g. "티저 예고편 공개", "8주년 이벤트 시작", "규모 5.8 지진 발생", "87세로 별세" / "Teaser trailer released", "Dies at 87"). Only state a death if the evidence gives the death date or says so.
    A Wikipedia description like "[American actor (1939–2026)]" with the current year as the end year means the person died this year: write "별세" / "Dies". Add the age only if the input gives the full birth and death dates or states the age (e.g. "87세로 별세" / "Dies at 87"); with years only, write just "별세" / "Dies".
 2) Otherwise say briefly and SPECIFICALLY who or what it is, naming a famous work, role, team or place (e.g. "'6백만 달러의 사나이' 주연", "NBA 정규시즌 경기" / "Six Million Dollar Man star"). Avoid vague phrases like "미국의 배우" or "영화". Never guess a reason (death, scandal, award) that the input does not state.
+If the evidence lists "Series entry" items, the topic is a whole franchise: say what kind of franchise it is (e.g. "마블 영화 시리즈", "SF 영화 시리즈" / "Marvel film series"), not news about one entry.
 Never include the topic name or any part of it in the phrase (bad: "G20 정상회의 개최" for "G20" → good: "정상회의 개최").
 For a match ("A vs B"), never repeat the team names: give the result, competition or stage (e.g. "118-100 매직 승리", "NBA 정규시즌", "세리에 A 16라운드").
 When a person died, the death is the phrase (e.g. "87세로 별세" / "Dies at 87"), not their famous role.
@@ -36,6 +37,13 @@ async function evidenceFor(db: SupabaseClient, topicIds: number[]) {
     const list = out.get(k.topic_id) ?? [];
     if (list.length < 3) list.push(k.text);
     out.set(k.topic_id, list);
+  }
+  // 시리즈 이슈는 자기 검색어가 없으므로 하위 항목 이름을 근거로 (예: Avengers ← "Avengers: Doomsday")
+  const { data: kids } = await db.from("topics").select("name, parent_id").in("parent_id", topicIds).limit(200);
+  for (const k of kids ?? []) {
+    const list = out.get(k.parent_id) ?? [];
+    if (list.length < 4) list.push(`Series entry: ${k.name}`);
+    out.set(k.parent_id, list);
   }
   const kwIds = [...byKw.keys()];
   // 위키백과에서 뜬 이슈는 문서 첫 문단도 근거로 (최근 사망일 같은 사실이 들어 있는 경우가 많다)

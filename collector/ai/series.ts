@@ -84,11 +84,12 @@ export async function assignSeries(db: SupabaseClient): Promise<{ checked: numbe
     }
     if (!parentId || parentId === t.id) continue;
     const ko = typeof it.ko === "string" && it.ko.trim() ? it.ko.trim().slice(0, 120) : series;
-    // 시리즈 이름 (설명 없음). tagline ""이면 짧은 문구는 만들지 않고, 다른 언어 이름은 번역 단계가 채운다
+    // 시리즈 이름 (설명 없음). 짧은 문구는 tagline null 로 두어 문구 단계(tagline.ts)가 하위 항목 이름을 근거로 만들고
+    // (예: "마블 영화 시리즈"), 다른 언어 이름·문구는 그다음 번역 단계가 채운다
     await db.from("topic_localizations").upsert(
       [
-        { topic_id: parentId, locale: "en", title: series, summary: null, tagline: "", model },
-        { topic_id: parentId, locale: "ko", title: ko, summary: null, tagline: "", model },
+        { topic_id: parentId, locale: "en", title: series, summary: null, tagline: null, model },
+        { topic_id: parentId, locale: "ko", title: ko, summary: null, tagline: null, model },
       ],
       { onConflict: "topic_id,locale", ignoreDuplicates: true },
     );

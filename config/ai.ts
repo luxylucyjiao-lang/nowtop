@@ -22,7 +22,13 @@ export const AI_MODELS = [
   { provider: "cloudflare", model: "@cf/openai/gpt-oss-120b" },
   { provider: "cloudflare", model: "@cf/mistralai/mistral-small-3.1-24b-instruct" },
   { provider: "cloudflare", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
-  { provider: "cloudflare", model: "@cf/google/gemma-4-26b-a4b-it" }, // 느림 (30초 이상), 맨 마지막
+  { provider: "cloudflare", model: "@cf/google/gemma-4-26b-a4b-it" }, // 느림 (30초 이상)
+  // 중국 본토 무료 (맨 뒤 예비용). 정치·사회 이슈의 설명에는 쓰지 않는다 (providers.ts CN_PROVIDERS)
+  // Zhipu: GLM Flash 계속 무료 / 텐센트 Hunyuan-lite 무료 / 바이두 Qianfan ERNIE-Speed 무료
+  { provider: "zhipu", model: "glm-4.7-flash" },
+  { provider: "zhipu", model: "glm-4-flash" },
+  { provider: "hunyuan", model: "hunyuan-lite" },
+  { provider: "qianfan", model: "ernie-speed-128k" },
 ] as const;
 
 export const AI = {

@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { AI_LOCALES as LOCALES, TRANSLATED_LOCALES } from "../../config/limits";
 import { latestShownItems, latestSnapshots } from "../ranking";
 import { mapLimit, wikiIntro } from "./evidence";
-import { callJson } from "./providers";
+import { POLITICS, callJson } from "./providers";
 
 const BATCH = 15; // 위키백과 첫 문단까지 넣으면 요청이 커서 작게 나눔
 const MAX_PER_RUN = 200;
@@ -84,6 +84,16 @@ async function evidenceFor(db: SupabaseClient, topicIds: number[]) {
   return out;
 }
 
+// 정치·사회 이슈 (중국 본토 모델을 쓰지 않는다, providers.ts)
+async function politicalIds(db: SupabaseClient, ids: number[]): Promise<Set<number>> {
+  const out = new Set<number>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await db.from("topics").select("id").in("id", ids.slice(i, i + 200)).eq("category", POLITICS);
+    for (const t of data ?? []) out.add(t.id);
+  }
+  return out;
+}
+
 type Row = { topic_id: number; locale: string; title: string; summary: string | null; tagline: string | null };
 
 export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; model?: string }> {
@@ -120,6 +130,7 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
   if (!targets.length) return { done: 0 };
 
   const until = Date.now() + TIME_BUDGET_MS;
+  const political = await politicalIds(db, targets);
   let done = 0;
   let model: string | undefined;
   for (let i = 0; i < targets.length; i += BATCH) {
@@ -134,7 +145,7 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
     let parsed: { items?: Record<string, unknown>[] } = {};
     try {
       const today = new Date().toISOString().slice(0, 10);
-      const res = await callJson(SYSTEM, JSON.stringify({ today, topics: input }), until);
+      const res = await callJson(SYSTEM, JSON.stringify({ today, topics: input }), until, { noCn: batch.some((id) => political.has(id)) });
       model = res.model;
       parsed = JSON.parse(res.text);
     } catch (e) {

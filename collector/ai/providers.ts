@@ -1,4 +1,4 @@
-// AI 호출: Gemini / Groq / Mistral / SambaNova / OpenRouter / Cloudflare. 응답은 JSON 문자열. 키는 헤더로만 보낸다.
+// AI 호출: Gemini / Groq / Mistral / SambaNova / OpenRouter / Cloudflare / 중국 본토(Zhipu·텐센트 Hunyuan·바이두 Qianfan). 응답은 JSON 문자열. 키는 헤더로만 보낸다.
 // 일시적 오류(혼잡 503, 서버 5xx, 시간 초과)는 같은 모델로 잠시 후 다시 시도한다.
 // 한도 초과(429)는 다시 하지 않고, 그 모델을 잠시 쉬게 한 뒤 바로 다음 모델로 넘어간다.
 import { AI_MODELS } from "../../config/ai";
@@ -88,6 +88,9 @@ const OPENAI_COMPAT = {
   mistral: { name: "Mistral", key: "MISTRAL_API_KEY", url: () => "https://api.mistral.ai/v1/chat/completions" },
   sambanova: { name: "SambaNova", key: "SAMBANOVA_API_KEY", url: () => "https://api.sambanova.ai/v1/chat/completions" },
   openrouter: { name: "OpenRouter", key: "OPENROUTER_API_KEY", url: () => "https://openrouter.ai/api/v1/chat/completions" },
+  zhipu: { name: "Zhipu", key: "ZHIPU_API_KEY", url: () => "https://open.bigmodel.cn/api/paas/v4/chat/completions" },
+  hunyuan: { name: "Hunyuan", key: "HUNYUAN_API_KEY", url: () => "https://api.hunyuan.cloud.tencent.com/v1/chat/completions" },
+  qianfan: { name: "Qianfan", key: "QIANFAN_API_KEY", url: () => "https://qianfan.baidubce.com/v2/chat/completions" },
   cloudflare: {
     name: "Cloudflare",
     key: "CLOUDFLARE_API_TOKEN",
@@ -141,16 +144,23 @@ async function callModel(ctx: Ctx, spec: ModelSpec, system: string, user: string
     }
   }
 }
+// 중국 본토 모델: 법에 따라 정치 주제(대만·홍콩·톈안먼·지도자 등)에서 답을 거부하거나 한쪽 시각으로 쓸 수 있다.
+// 그래서 맨 뒤 예비용으로만 두고, 정치·사회 이슈의 설명·문구·번역에는 쓰지 않는다 (noCn, 또는 결과에서 설명을 비운다)
+const CN_PROVIDERS = new Set<string>(["zhipu", "hunyuan", "qianfan"]);
+export const isCnModel = (model: string) => (AI_MODELS as readonly ModelSpec[]).some((s) => s.model === model && CN_PROVIDERS.has(s.provider));
+export const POLITICS = "politics-society";
+
 // 설정된 순서대로 시도. 성공한 모델 이름과 응답, 그 앞에서 실패한 모델들의 오류를 돌려준다.
 // untilMs: 이 시각(밀리초)이 지나면 더 시도하지 않는다 (기본: 지금부터 3분)
 export async function callJson(
   system: string,
   user: string,
   untilMs?: number,
+  opts: { noCn?: boolean } = {},
 ): Promise<{ model: string; text: string; skipped: string[] }> {
   const ctx: Ctx = { deadline: Math.min(untilMs ?? Infinity, Date.now() + CALL_BUDGET_MS) };
   const errors: string[] = [];
-  for (const spec of (AI_MODELS as readonly ModelSpec[]).filter((s) => hasKey(s.provider))) {
+  for (const spec of (AI_MODELS as readonly ModelSpec[]).filter((s) => hasKey(s.provider) && !(opts.noCn && CN_PROVIDERS.has(s.provider)))) {
     if ((resting.get(spec.model) ?? 0) > Date.now()) continue; // 한도에 걸려 쉬는 중
     if (remainingOf(ctx) < 10_000) {
       errors.push("시간 초과");

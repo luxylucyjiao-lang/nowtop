@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { TRANSLATED_LOCALES } from "../../config/limits";
 import { latestShownItems, latestSnapshots } from "../ranking";
 import { mapLimit } from "./evidence";
-import { callJson } from "./providers";
+import { POLITICS, callJson } from "./providers";
 
 const BATCH = 6; // 이슈 6개 × 7개 언어를 한 번에 (답이 너무 길어지지 않게)
 const MAX_PER_RUN = Number(process.env.TRANSLATE_MAX ?? 120);
@@ -35,6 +35,16 @@ Rules:
 3) "tagline": translate the English tagline as a very short headline phrase without a sentence ending (Japanese/Chinese: at most 16 characters; others: at most 36 characters). Never include the topic name in it. If the English tagline is "", return "".
 Never write Korean (Hangul) in any of these languages.
 Return JSON {"items":[...]} with one object per input topic_id.`;
+}
+
+// 정치·사회 이슈 (중국 본토 모델을 쓰지 않는다, providers.ts)
+async function politicalIds(db: SupabaseClient, ids: number[]): Promise<Set<number>> {
+  const out = new Set<number>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await db.from("topics").select("id").in("id", ids.slice(i, i + 200)).eq("category", POLITICS);
+    for (const t of data ?? []) out.add(t.id);
+  }
+  return out;
 }
 
 type Row = { topic_id: number; locale: string; title: string; summary: string | null; tagline: string | null };
@@ -103,6 +113,7 @@ export async function translateTopics(db: SupabaseClient): Promise<{ done: numbe
   }
 
   const until = Date.now() + TIME_BUDGET_MS;
+  const political = await politicalIds(db, targets);
   let done = 0;
   let model: string | undefined;
   for (let i = 0; i < targets.length; i += BATCH) {
@@ -120,7 +131,7 @@ export async function translateTopics(db: SupabaseClient): Promise<{ done: numbe
     });
     let parsed: { items?: Record<string, unknown>[] } = {};
     try {
-      const res = await callJson(system(langs), JSON.stringify({ topics: input }), until);
+      const res = await callJson(system(langs), JSON.stringify({ topics: input }), until, { noCn: batch.some((id) => political.has(id)) });
       model = res.model;
       parsed = JSON.parse(res.text);
     } catch (e) {

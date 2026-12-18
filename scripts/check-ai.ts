@@ -36,6 +36,9 @@ async function main() {
   for (const [name, env, url] of [
     ["Mistral", "MISTRAL_API_KEY", "https://api.mistral.ai/v1/models"],
     ["SambaNova", "SAMBANOVA_API_KEY", "https://api.sambanova.ai/v1/models"],
+    ["Zhipu", "ZHIPU_API_KEY", "https://open.bigmodel.cn/api/paas/v4/models"],
+    ["Hunyuan", "HUNYUAN_API_KEY", "https://api.hunyuan.cloud.tencent.com/v1/models"],
+    ["Qianfan", "QIANFAN_API_KEY", "https://qianfan.baidubce.com/v2/models"],
   ] as const) {
     const key = process.env[env]?.trim();
     if (!key) {

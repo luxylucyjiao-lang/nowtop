@@ -1,7 +1,7 @@
 // 화면용 데이터 읽기 (공개 읽기 전용 키 사용). 결과는 캐시해 두고, 수집 후 "rankings" 태그로 새로 고친다.
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
-import { alwaysOnFactors, latestShownItems, rowsOfKind, snapshotPairs, sortWorld, worldAggregate, seriesInfo, rollUpSeries, type LatestItem, type SeriesInfo, type Snap, type WorldAgg } from "@/collector/ranking";
+import { alwaysOnFactors, foreignOf, foreignRows, latestShownItems, rowId, rowsOfKind, snapshotPairs, sortWorld, worldAggregate, seriesInfo, rollUpSeries, type LatestItem, type SeriesInfo, type Snap, type WorldAgg } from "@/collector/ranking";
 import { TRENDING, continentOf, type Continent, type Portal } from "@/config/countries";
 import { SOURCE_IDS, SOURCES, isSearch, isTrend, isYoutube, type SourceId } from "@/config/sources";
 import { CATEGORY_POWER, WORLD_POWER, itemScore } from "@/lib/scoring";
@@ -36,6 +36,20 @@ const sharedSnapshotSets = async (own = false) => {
   const e = await snapshotEntries();
   return { snaps: new Map(e.latest), prev: new Map(own ? e.previousOwn : e.previous) };
 };
+
+// 국내 거주 외국인 검색으로 보이는 항목 (collector/ranking.ts foreignRows). 지금 목록과 직전 목록 모두
+async function foreignEntries(): Promise<string[]> {
+  "use cache";
+  cacheRankings();
+  const client = db();
+  const e = await snapshotEntries();
+  const out: string[] = [];
+  for (const list of [e.latest, e.previous]) {
+    const snaps = new Map(list);
+    if (snaps.size) out.push(...foreignRows(await latestShownItems(client, snaps), snaps));
+  }
+  return out;
+}
 
 // 늘 있는 항목의 감점 비율 (세계 순위와 같은 규칙, collector/ranking.ts alwaysOnFactors). 검색 순위·트렌드 콘텐츠 화면이 종류별로 함께 쓴다
 async function alwaysOnEntries(kind: "search" | "trend"): Promise<[string, number][]> {
@@ -92,9 +106,18 @@ export type RankItem = {
   bestRank?: number; // 이번에 순위에 머문 동안의 최고 순위
   since?: string; // 이번에 순위에 들어온 시각 (계속 머문 시작점)
   top?: TopAppearance; // 가장 점수를 많이 준 목록 (예: 미국 구글 트렌드 1위)
+  foreign?: boolean; // 나라 구글 트렌드 탭: 국내 거주 외국인 검색으로 보임
 };
 
-export type TopAppearance = { scope: string; source: SourceId; rank: number };
+// traffic: 구글 트렌드의 대략적인 검색 수 ("1000+"). 구글은 순위를 매기지 않아서 순위 대신 이것을 보여 준다
+// "20K+" → 20000, "2000+" → 2000 (가장 많이 검색된 곳을 고를 때)
+const countOf = (t?: string | null) => {
+  const m = t?.replace(/,/g, "").match(/^([\d.]+)\s*([KMB])?/i);
+  return m ? parseFloat(m[1]) * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] ?? "").toUpperCase() as "K" | "M" | "B"] ?? 1) : 0;
+};
+// 검색 수 표시는 구글 트렌드만 (위키백과·유튜브의 traffic 칸은 조회수라 뜻이 다르다)
+const trendsTraffic = (source: SourceId, traffic: string | null) => (source === "google-trends" && traffic ? traffic : null);
+export type TopAppearance = { scope: string; source: SourceId; rank: number; traffic?: string | null };
 
 // 대표 출처를 고를 때, 목록 점수가 비슷하면(가장 높은 점수의 75% 이상) 큰 시장을 먼저 보여준다
 // (검색 이용자 수가 많은 순으로 대략 정함. 목록에 없는 곳은 맨 뒤)
@@ -115,11 +138,17 @@ function topAppearances(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeo
     if (s <= 0) continue;
     const key = r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`;
     const list = all.get(key) ?? [];
-    list.push({ scope: snap.scope, source: snap.source_id, rank: r.rank, s });
+    list.push({ scope: snap.scope, source: snap.source_id, rank: r.rank, traffic: trendsTraffic(snap.source_id, r.traffic), s });
     all.set(key, list);
   }
   const best = new Map<string, TopAppearance & { s: number }>();
   for (const [key, list] of all) {
+    // 구글 트렌드 검색 수가 있으면 가장 많이 검색된 곳 (같으면 큰 시장 먼저). "○○ 구글 트렌드 2000+회 검색"
+    const counted = list.filter((a) => a.traffic);
+    if (counted.length) {
+      best.set(key, counted.sort((a, b) => countOf(b.traffic) - countOf(a.traffic) || marketRank(a.scope) - marketRank(b.scope))[0]);
+      continue;
+    }
     const top = Math.max(...list.map((a) => a.s));
     const pick = list
       .filter((a) => a.s >= top * SIMILAR)
@@ -128,7 +157,7 @@ function topAppearances(snaps: Map<number, Snap>, rows: Awaited<ReturnType<typeo
   }
   return best;
 }
-const plainTop = (a?: TopAppearance & { s: number }) => (a ? { scope: a.scope, source: a.source, rank: a.rank } : undefined);
+const plainTop = (a?: TopAppearance & { s: number }) => (a ? { scope: a.scope, source: a.source, rank: a.rank, traffic: a.traffic } : undefined);
 
 // 이슈별 대표 원래 검색어: 실제 검색어 중 가장 많은 나라에서 쓰인 것 (같으면 점수가 높은 것).
 // 유튜브 영상 제목은 검색어가 아니라서 목록에는 쓰지 않는다 (나라 페이지·상세 페이지에는 그대로 보임)
@@ -492,7 +521,9 @@ export async function getCountryRanking(
   if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available, categories: [] as string[] };
 
   // chart: 애플 뮤직 차트에 나온 그 나라 공식 표기 (곡명 — 아티스트)
-  type G = { key: string; score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId>; chart?: string };
+  type G = { key: string; score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId>; chart?: string; foreign: boolean };
+  // 국내 거주 외국인 검색: 종합에서는 빼고, 구글 트렌드 탭에서는 표시를 붙여 그대로 보여 준다
+  const foreign = new Set(await foreignEntries());
   const scoreOf = async (from: Map<number, Snap>) => {
     const { data, error } = await client
       .from("snapshot_items")
@@ -507,8 +538,10 @@ export async function getCountryRanking(
       const src = from.get(r.snapshot_id)!.source_id;
       const s = itemScore(src, r.rank);
       if (!s) continue;
+      const isForeign = foreign.has(rowId(r));
+      if (isForeign && !source) continue;
       const key = k.topic_id ? `t${k.topic_id}` : `k${k.id}`;
-      const g = groups.get(key) ?? { key, score: 0, best: 0, keyword: k, topicId: k.topic_id, sources: new Set<SourceId>() };
+      const g = groups.get(key) ?? { key, score: 0, best: 0, keyword: k, topicId: k.topic_id, sources: new Set<SourceId>(), foreign: isForeign };
       g.score += s;
       if (s > g.best) {
         g.best = s;
@@ -571,13 +604,15 @@ export async function getCountryRanking(
       // 나라 페이지는 긴 영상 제목도 보여준다. 대소문자·문장부호만 다르면 같은 것으로 본다
       original: g.chart || sameWords(g.keyword.text, title) ? undefined : g.keyword.text,
       change: rankChange(g.key, i + 1, prevRank),
+      foreign: g.foreign || undefined,
     };
   });
   const collectedAt = [...snaps.values()].map((s) => s.collected_at).sort().at(-1) ?? null;
   return { collectedAt, items, available, categories };
 }
 
-export type Appearance = { scope: string; source: SourceId; rank: number };
+// traffic: 구글 트렌드의 대략적인 검색 수, foreign: 국내 거주 외국인 검색으로 보임 (그 나라 수에는 세지 않는다)
+export type Appearance = { scope: string; source: SourceId; rank: number; traffic?: string | null; foreign?: boolean };
 export type NewsItem = { title: string; publisher: string | null; url: string };
 
 // 이슈 상세: 설명, 검색된 곳, 관련 뉴스
@@ -654,17 +689,23 @@ export async function getTopicDetail(slug: string, locale: Locale) {
   if (ids.length && snaps.size) {
     const { data: items } = await client
       .from("snapshot_items")
-      .select("snapshot_id, rank, url, extra, keywords(text)")
+      .select("snapshot_id, rank, url, raw_title, traffic, extra, keywords(text)")
       .in("keyword_id", ids)
       .in("snapshot_id", [...snaps.keys()]);
     const seen = new Set<string>();
+    const foreign = foreignOf(
+      (items ?? []).map((r) => {
+        const s = snaps.get(r.snapshot_id)!;
+        return { id: rowId(r), key: "this", scope: s.scope, source: s.source_id, text: r.raw_title };
+      }),
+    );
     for (const r of (items ?? []).sort((a, b) => a.rank - b.rank)) {
       const s = snaps.get(r.snapshot_id)!;
       if (r.rank > SOURCES[s.source_id].show) continue;
       const key = `${s.source_id}|${s.scope}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      appearances.push({ scope: s.scope, source: s.source_id, rank: r.rank });
+      appearances.push({ scope: s.scope, source: s.source_id, rank: r.rank, traffic: trendsTraffic(s.source_id, r.traffic), foreign: foreign.has(rowId(r)) || undefined });
       const extra = (r.extra ?? {}) as { project?: string };
       const kw = r.keywords as unknown as { text: string } | null;
       hits.push({ scope: s.scope, source: s.source_id, rank: r.rank, url: r.url, project: extra.project ?? null, term: kw?.text ?? "" });
@@ -700,7 +741,7 @@ export async function getTopicDetail(slug: string, locale: Locale) {
     englishName: topic && locale !== "en" ? topic.name : null,
     summary: loc.summary,
     category: topic?.category ?? keywords[0]?.category ?? null,
-    countryCount: new Set(appearances.filter((a) => isSearch(a.source)).map((a) => a.scope)).size, // 검색 출처에서 뜬 나라 수
+    countryCount: new Set(appearances.filter((a) => isSearch(a.source) && !a.foreign).map((a) => a.scope)).size, // 검색 출처에서 뜬 나라 수 (외국인 검색 제외)
     appearances,
     hits,
     news,

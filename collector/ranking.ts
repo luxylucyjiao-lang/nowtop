@@ -5,7 +5,7 @@ import { LIMITS } from "../config/limits";
 import { SOURCES, isSearch, isTrend, type SourceId } from "../config/sources";
 import { COUNTRY_CAP, WORLD_POWER, worldScore } from "../lib/scoring";
 import { countryWeight } from "../config/internetUsers";
-import { continentOf } from "../config/countries";
+import { continentOf, getCountry, wikiLangsOf } from "../config/countries";
 
 export type Snap = { id: number; source_id: SourceId; scope: string; collected_at: string };
 export type LatestItem = {
@@ -13,6 +13,7 @@ export type LatestItem = {
   rank: number;
   keyword_id: number;
   raw_title: string;
+  traffic: string | null;
   extra: Record<string, unknown>;
   keywords: { text: string; is_sensitive: boolean; topic_id: number | null; ai_status: string; ai_attempts: number } | null;
 };
@@ -83,7 +84,7 @@ export async function latestShownItems(db: SupabaseClient, snaps: Map<number, Sn
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db
       .from("snapshot_items")
-      .select("snapshot_id, rank, keyword_id, raw_title, extra, keywords(text, is_sensitive, topic_id, ai_status, ai_attempts)")
+      .select("snapshot_id, rank, keyword_id, raw_title, traffic, extra, keywords(text, is_sensitive, topic_id, ai_status, ai_attempts)")
       .in("snapshot_id", [...snaps.keys()])
       .lte("rank", maxShow)
       .order("snapshot_id")
@@ -233,12 +234,78 @@ export const WORLD_MIN_COUNTRIES = 3;
 export const WORLD_MIN_CONTINENTS = 2;
 export const continentCount = (scopes: Iterable<string>) => new Set([...scopes].map((s) => continentOf(s) ?? s)).size;
 
+// 국내 거주 외국인 검색: 구글 트렌드의 나라 목록에는 그 나라에 사는 외국인의 검색도 들어간다
+// (예: 한국 목록의 태국어 "ตรวจหวย" = 국내 태국인의 복권 결과 검색).
+// 그 나라 종합 순위·세계 점수에는 넣지 않고, 구글 트렌드 탭·이슈 페이지에는 표시를 붙여 그대로 보여 준다.
+// 기준은 글자뿐이다: 그 나라 글자도 라틴 문자도 아닌 글자로 된 검색어 (한국의 태국 글자, 태국의 한글)
+// 영어(라틴 문자) 검색어는 가리지 않는다: 태국의 "fleetwood vs everton", 방글라데시의 "bangladesh vs new zealand" 처럼
+// 그 나라 사람도 영어로 많이 검색해서 글자만으로는 구분할 수 없다
+// 여러 글자를 함께 쓰는 나라(인도·UAE·싱가포르·말레이시아)는 가리지 않는다
+const SCRIPTS: [string, RegExp][] = [
+  ["hangul", /\p{Script=Hangul}/u],
+  ["kana", /[\p{Script=Hiragana}\p{Script=Katakana}]/u],
+  ["han", /\p{Script=Han}/u],
+  ["thai", /\p{Script=Thai}/u],
+  ["cyrillic", /\p{Script=Cyrillic}/u],
+  ["arabic", /\p{Script=Arabic}/u],
+  ["hebrew", /\p{Script=Hebrew}/u],
+  ["greek", /\p{Script=Greek}/u],
+  ["devanagari", /\p{Script=Devanagari}/u],
+  ["bengali", /\p{Script=Bengali}/u],
+];
+const LANG_SCRIPTS: Record<string, string[]> = {
+  ko: ["hangul"], ja: ["kana", "han"], zh: ["han"], th: ["thai"],
+  ru: ["cyrillic"], uk: ["cyrillic"], bg: ["cyrillic"], sr: ["cyrillic"],
+  ar: ["arabic"], fa: ["arabic"], ur: ["arabic"], he: ["hebrew"], el: ["greek"], hi: ["devanagari"], bn: ["bengali"],
+};
+const EXTRA_SCRIPTS: Record<string, string[]> = { IL: ["arabic"] };
+const MIXED_SCRIPT_COUNTRIES = new Set(["IN", "AE", "SG", "MY"]);
+function localScripts(code: string): Set<string> {
+  const c = getCountry(code);
+  const langs = new Set([...(c ? [c.newsLang.split("-")[0]] : []), ...wikiLangsOf(code)]);
+  return new Set([...[...langs].flatMap((l) => LANG_SCRIPTS[l] ?? []), ...(EXTRA_SCRIPTS[code] ?? [])]);
+}
+// 글자 종류: 라틴 문자 여부와 라틴이 아닌 글자들 (목록에 없는 글자는 "other")
+function scriptsOf(text: string): { other: Set<string> } {
+  const other = new Set<string>();
+  for (const ch of text) {
+    if (!/\p{L}/u.test(ch) || /\p{Script=Latin}/u.test(ch)) continue;
+    other.add(SCRIPTS.find(([, re]) => re.test(ch))?.[0] ?? "other");
+  }
+  return { other };
+}
+export type ForeignItem = { id: string; key: string; scope: string; source: SourceId; text: string };
+// 외국인 검색으로 보이는 항목의 id 모음
+export function foreignOf(items: ForeignItem[]): Set<string> {
+  const out = new Set<string>();
+  const local = new Map<string, Set<string>>();
+  const loc = (scope: string) => local.get(scope) ?? local.set(scope, localScripts(scope)).get(scope)!;
+  for (const it of items) {
+    if (it.source !== "google-trends" || MIXED_SCRIPT_COUNTRIES.has(it.scope)) continue;
+    const { other } = scriptsOf(it.text);
+    if (other.size && ![...other].some((x) => loc(it.scope).has(x))) out.add(it.id);
+  }
+  return out;
+}
+export const rowId = (r: { snapshot_id: number; rank: number }) => `${r.snapshot_id}|${r.rank}`;
+const rowKey = (r: LatestItem) => (r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`);
+export function foreignRows(rows: LatestItem[], snaps: Map<number, Snap>): Set<string> {
+  const items: ForeignItem[] = [];
+  for (const r of rows) {
+    const s = snaps.get(r.snapshot_id);
+    if (s) items.push({ id: rowId(r), key: rowKey(r), scope: s.scope, source: s.source_id, text: r.raw_title });
+  }
+  return foreignOf(items);
+}
+
 // 검색 순위는 검색 출처(구글 트렌드·위키백과·바이두)만, 트렌드 콘텐츠는 유튜브·애플 뮤직만으로 따로 계산한다
+// 검색 순위에서는 국내 거주 외국인 검색(foreignRows)을 뺀다
 export function rowsOfKind(rows: LatestItem[], snaps: Map<number, Snap>, kind: "search" | "trend") {
   const ok = kind === "search" ? isSearch : isTrend;
+  const foreign = kind === "search" ? foreignRows(rows, snaps) : new Set<string>();
   return rows.filter((r) => {
     const s = snaps.get(r.snapshot_id);
-    return !!s && ok(s.source_id);
+    return !!s && ok(s.source_id) && !foreign.has(rowId(r));
   });
 }
 

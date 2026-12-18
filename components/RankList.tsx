@@ -61,8 +61,11 @@ function Row({
     mode === "world" ? t.countriesN(item.countryCount) : item.sources?.map((s) => SOURCES[s].name[locale]).join(", "),
     // 여러 나라 순위에서는 가장 크게 뜬 곳 하나를 보여준다 (예: 미국 구글 트렌드 1위)
     mode === "world" && item.top && topRegion
-      ? t.topSource(topRegion.name[locale], SOURCES[item.top.source].name[locale], item.top.rank)
+      ? item.top.traffic
+        ? t.topSearches(topRegion.name[locale], SOURCES[item.top.source].name[locale], item.top.traffic)
+        : t.topSource(topRegion.name[locale], SOURCES[item.top.source].name[locale], item.top.rank)
       : null,
+    item.foreign ? t.foreignNote : null, // 나라 구글 트렌드 탭: 국내 거주 외국인 검색
     categoryName(item.category, locale),
     item.bestRank && item.bestRank < item.rank ? t.bestRank(item.bestRank) : null,
     hours !== null && hours >= 1 && item.change !== "new" ? t.onListFor(hours) : null,

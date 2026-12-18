@@ -105,7 +105,7 @@ async function Detail({ params }: { params: Props["params"] }) {
     { label: t.whereTrending, list: search },
     { label: TREND[locale].trendTab, list: trend },
   ].filter((g) => g.list.length);
-  const searchCountries = new Set(search.map((a) => a.scope)).size;
+  const searchCountries = new Set(search.filter((a) => !a.foreign).map((a) => a.scope)).size; // 외국인 검색은 나라 수에 세지 않는다
   const cat = categoryName(d.category, locale);
   return (
     <article>
@@ -195,8 +195,12 @@ async function Detail({ params }: { params: Props["params"] }) {
             {g.list.slice(0, 8).map((a) => (
               <li key={`${a.source}-${a.scope}`}>
                 <Link href={sourceHref(locale, a.scope, a.source)} className="hover:text-fg hover:underline">
-                  {t.rankIn(getRegion(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.rank)}
+                  {/* 구글 트렌드는 순위가 아니라 대략적인 검색 수만 주므로 그것을 보여 준다 (구글 화면과 대조할 수 있게) */}
+                  {a.traffic
+                    ? t.searchesIn(getRegion(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.traffic)
+                    : t.rankIn(getRegion(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.rank)}
                 </Link>
+                {a.foreign && <span className="text-faint"> · {t.foreignNote}</span>}
               </li>
             ))}
           </ul>

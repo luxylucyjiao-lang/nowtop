@@ -122,7 +122,32 @@ async function runSource(db: SupabaseClient | null, mod: SourceModule): Promise<
   return results;
 }
 
+// 데이터베이스가 응답하는지 먼저 확인 (Supabase 무료 한도 초과로 막히면 접속이 멈추거나 402를 돌려준다).
+// 막혀 있으면 수집·AI 호출 없이 조용히 끝낸다 → 실패 알림이 매시간 쌓이지 않고, 풀리면 저절로 다시 돈다
+async function databaseReachable(): Promise<boolean> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) return true; // 설정 오류는 아래에서 원래대로 알린다
+  for (let i = 0; i < 2; i++) {
+    try {
+      const res = await fetch(`${url}/rest/v1/collection_runs?select=id&limit=1`, {
+        headers: { apikey: key, authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (res.ok) return true;
+      console.log(`데이터베이스 확인: HTTP ${res.status} ${(await res.text()).slice(0, 120)}`);
+    } catch (e) {
+      console.log(`데이터베이스 확인: ${e instanceof Error ? e.name : e}`);
+    }
+  }
+  return false;
+}
+
 async function main() {
+  if (!DRY && !(await databaseReachable())) {
+    console.log("데이터베이스가 응답하지 않아 이번 수집을 건너뜁니다 (사이트는 마지막 화면을 계속 보여 줍니다)");
+    return;
+  }
   const db = DRY ? null : adminClient();
   const mods = AI_ONLY ? [] : MODULES.filter((m) => SOURCES[m.id].enabled && (!ONLY || ONLY.includes(m.id)));
 

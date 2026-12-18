@@ -20,8 +20,9 @@ function db() {
 export type Tier = "hot" | "country" | "detail";
 const TIER_HOURS: Record<Tier, number> = { hot: 3, country: 4, detail: 7 };
 function cacheRankings(tier: Tier = "hot") {
-  // 아래 시간은 새로 고침 신호가 빠졌을 때를 위한 안전장치 (주기보다 조금 길게)
-  cacheLife({ stale: 300, revalidate: TIER_HOURS[tier] * 3600, expire: 2 * 86400 });
+  // 아래 시간은 새로 고침 신호가 빠졌을 때를 위한 안전장치 (주기보다 조금 길게).
+  // expire 30일: 데이터베이스가 막혀 새로 만들 수 없을 때도 마지막 화면을 계속 보여 준다 (2026-12 Supabase 전송량 초과 때 도입)
+  cacheLife({ stale: 300, revalidate: TIER_HOURS[tier] * 3600, expire: 30 * 86400 });
   cacheTag("rankings", `rankings-${tier}`);
 }
 

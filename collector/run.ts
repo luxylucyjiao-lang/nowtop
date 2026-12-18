@@ -9,8 +9,6 @@
 import { config } from "dotenv";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SOURCES, type SourceId } from "../config/sources";
-import { CATEGORY_SLUGS } from "../config/categories";
-import { LOCALES } from "../config/limits";
 import { sleep } from "./lib/http";
 import { joinCjkSpaces, toSlug } from "./normalize";
 import { mergeSameNameTopics, mergeSimilarTopics } from "./ai/merge";
@@ -278,16 +276,11 @@ async function notifySite(db: ReturnType<typeof adminClient>) {
   }
 }
 
-// 새로 고침 표시 후, 많이 보는 화면을 한 번씩 열어 미리 새로 만들어 둔다
-// (방문자가 직전 화면을 보게 되는 일을 줄인다). 실패해도 상관없다
-const WARM_COUNTRIES = ["us", "kr", "jp", "in", "br", "gb", "de", "fr"];
+// 새로 고침 표시 후, 가장 많이 보는 화면만 한 번씩 열어 미리 새로 만들어 둔다
+// (방문자가 직전 화면을 보게 되는 일을 줄인다). 실패해도 상관없다.
+// Vercel 무료 사용량(페이지 저장 횟수)을 아끼려고 4개만 연다 (예전 171개)
 async function warmPages(site: string) {
-  const paths = LOCALES.flatMap((l) => [
-    `/${l}`,
-    `/${l}/trending`,
-    ...CATEGORY_SLUGS.filter((c) => c !== "other").map((c) => `/${l}/category/${c}`),
-    ...WARM_COUNTRIES.map((c) => `/${l}/country/${c}`),
-  ]);
+  const paths = ["en", "ko"].flatMap((l) => [`/${l}`, `/${l}/trending`]);
   let ok = 0;
   const queue = [...paths];
   await Promise.all(

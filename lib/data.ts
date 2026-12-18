@@ -14,35 +14,39 @@ function db() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
-function cacheRankings() {
-  // 평소에는 수집기가 끝날 때 /api/revalidate 로 모든 화면을 한꺼번에 새로 고친다.
-  // 아래 시간은 그 신호가 빠졌을 때를 위한 안전장치 (페이지마다 따로 바뀌지 않도록 길게)
-  cacheLife({ stale: 300, revalidate: 3 * 3600, expire: 86400 });
-  cacheTag("rankings");
+// 새로 고침 주기 (Vercel 무료 사용량을 아끼려고 나눈다, app/api/revalidate):
+// hot = 메인·세계·분야·대륙 (매시간) / country = 나라 페이지 (3시간마다) / detail = 이슈 페이지·위쪽 나라 바로가기 (6시간마다)
+// 같은 데이터라도 주기마다 따로 저장해야 한다 (안쪽 캐시의 표시가 바깥 페이지에도 붙어, 하나를 새로 고치면 그것을 쓰는 페이지가 모두 새로 만들어진다)
+export type Tier = "hot" | "country" | "detail";
+const TIER_HOURS: Record<Tier, number> = { hot: 3, country: 4, detail: 7 };
+function cacheRankings(tier: Tier = "hot") {
+  // 아래 시간은 새로 고침 신호가 빠졌을 때를 위한 안전장치 (주기보다 조금 길게)
+  cacheLife({ stale: 300, revalidate: TIER_HOURS[tier] * 3600, expire: 2 * 86400 });
+  cacheTag("rankings", `rankings-${tier}`);
 }
 
 // 출처·나라별 최신 목록. 모든 페이지가 같은 것을 쓰므로 한 번만 읽어 함께 쓴다 (배포 때 수천 페이지가 같은 조회를 반복하지 않게)
 // previous: 순위 등락(▲▼ NEW)을 계산할 직전 목록
 // (previous: 여러 출처를 합친 목록용, previousOwn: 한 출처만 보는 목록용. collector/ranking.ts 설명 참고)
-async function snapshotEntries(): Promise<Record<"latest" | "previous" | "previousOwn", [number, Snap][]>> {
+async function snapshotEntries(tier: Tier): Promise<Record<"latest" | "previous" | "previousOwn", [number, Snap][]>> {
   "use cache";
-  cacheRankings();
+  cacheRankings(tier);
   const { latest, previous, previousOwn } = await snapshotPairs(db());
   return { latest: [...latest], previous: [...previous], previousOwn: [...previousOwn] };
 }
-const sharedSnapshots = async () => new Map((await snapshotEntries()).latest);
+const sharedSnapshots = async (tier: Tier = "hot") => new Map((await snapshotEntries(tier)).latest);
 // 같은 캐시 함수를 한 번만 불러 최신·직전 목록을 함께 받는다 (두 번 부르면 Next가 캐시 안에서 막는다)
-const sharedSnapshotSets = async (own = false) => {
-  const e = await snapshotEntries();
+const sharedSnapshotSets = async (own = false, tier: Tier = "hot") => {
+  const e = await snapshotEntries(tier);
   return { snaps: new Map(e.latest), prev: new Map(own ? e.previousOwn : e.previous) };
 };
 
 // 국내 거주 외국인 검색으로 보이는 항목 (collector/ranking.ts foreignRows). 지금 목록과 직전 목록 모두
-async function foreignEntries(): Promise<string[]> {
+async function foreignEntries(tier: Tier): Promise<string[]> {
   "use cache";
-  cacheRankings();
+  cacheRankings(tier);
   const client = db();
-  const e = await snapshotEntries();
+  const e = await snapshotEntries(tier);
   const out: string[] = [];
   for (const list of [e.latest, e.previous]) {
     const snaps = new Map(list);
@@ -56,7 +60,7 @@ async function alwaysOnEntries(kind: "search" | "trend"): Promise<[string, numbe
   "use cache";
   cacheRankings();
   const client = db();
-  const snaps = new Map((await snapshotEntries()).latest);
+  const snaps = new Map((await snapshotEntries("hot")).latest);
   const rows = rowsOfKind(await latestShownItems(client, snaps), snaps, kind);
   return [...(await alwaysOnFactors(client, rows, snaps))];
 }
@@ -434,9 +438,10 @@ export async function getContinentRanking(continent: Continent, kind: "search" |
 // 지금 세계 화제에 가장 많이 참여하는 나라: 세계 순위 상위 이슈 중 그 나라에서도 뜬 이슈 수가 많은 순
 // (상단 지역 메뉴의 바로가기 나라. 수집할 때마다 바뀔 수 있다)
 const TOP_COUNTRY_POOL = 50;
+// 위쪽 나라 바로가기: 거의 안 바뀌므로 가장 느린 주기 (모든 페이지 위쪽에 있어, 빠른 주기면 나라·이슈 페이지까지 매번 새로 만들어진다)
 export async function getTopCountries(limit: number): Promise<string[]> {
   "use cache";
-  cacheRankings();
+  cacheRankings("detail");
   const client = db();
   const { data: last } = await client.from("global_rankings").select("computed_at").order("computed_at", { ascending: false }).limit(1);
   if (!last?.[0]) return [];
@@ -447,7 +452,7 @@ export async function getTopCountries(limit: number): Promise<string[]> {
     .order("rank")
     .limit(TOP_COUNTRY_POOL);
   const keys = new Set((top ?? []).map((r) => (r.topic_id ? `t${r.topic_id}` : `k${r.keyword_id}`)));
-  const snaps = await sharedSnapshots();
+  const snaps = await sharedSnapshots("detail");
   const rows = rowsOfKind(await latestShownItems(client, snaps), snaps, "search");
   const scopesByKey = new Map<string, Set<string>>();
   for (const r of rows) {
@@ -505,10 +510,10 @@ export async function getCountryRanking(
   category?: string,
 ) {
   "use cache";
-  cacheRankings();
+  cacheRankings("country");
   const client = db();
   // 출처 하나만 볼 때는 그 출처의 바로 앞 목록과 (위키백과 탭은 전날과) 비교해 등락을 낸다
-  const sets = await sharedSnapshotSets(!!source);
+  const sets = await sharedSnapshotSets(!!source, "country");
   const all = [...sets.snaps].filter(([, s]) => s.scope === code);
   const available = [...new Set(all.map(([, s]) => s.source_id))].sort(
     (a, b) => SOURCE_IDS.indexOf(a) - SOURCE_IDS.indexOf(b),
@@ -523,7 +528,7 @@ export async function getCountryRanking(
   // chart: 애플 뮤직 차트에 나온 그 나라 공식 표기 (곡명 — 아티스트)
   type G = { key: string; score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId>; chart?: string; foreign: boolean };
   // 국내 거주 외국인 검색: 종합에서는 빼고, 구글 트렌드 탭에서는 표시를 붙여 그대로 보여 준다
-  const foreign = new Set(await foreignEntries());
+  const foreign = new Set(await foreignEntries("country"));
   const scoreOf = async (from: Map<number, Snap>) => {
     const { data, error } = await client
       .from("snapshot_items")
@@ -618,7 +623,7 @@ export type NewsItem = { title: string; publisher: string | null; url: string };
 // 이슈 상세: 설명, 검색된 곳, 관련 뉴스
 export async function getTopicDetail(slug: string, locale: Locale) {
   "use cache";
-  cacheRankings();
+  cacheRankings("detail");
   const client = db();
 
   let topic: TopicRow | null = null;
@@ -682,7 +687,7 @@ export async function getTopicDetail(slug: string, locale: Locale) {
   // "검색된 곳"에는 목록에서 실제로 보이는 검색어만 (민감 표시로 목록에서 숨긴 검색어의 순위는 빼야 눌렀을 때 순위가 맞는다)
   const ids = keywords.filter((k) => !(k as KeywordRow & { is_sensitive?: boolean }).is_sensitive).map((k) => k.id);
 
-  const snaps = await sharedSnapshots();
+  const snaps = await sharedSnapshots("detail");
   const appearances: Appearance[] = [];
   // '직접 검색하기'용: 각 출처에서 실제로 뜬 것 (영상 주소, 위키백과 문서 주소, 검색어 원문)
   const hits: { scope: string; source: SourceId; rank: number; url: string | null; project: string | null; term: string }[] = [];

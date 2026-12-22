@@ -1,7 +1,7 @@
 // 검색엔진용 사이트 지도 (/sitemap.xml). 페이지마다 9개 언어 주소를 함께 알려 준다.
 // 이슈 페이지는 지금 종합 순위 상위 이슈만 (한 곳에서 잠깐 뜬 얇은 페이지는 넣지 않음)
 import type { MetadataRoute } from "next";
-import { CATEGORY_SLUGS } from "@/config/categories";
+import { CATEGORY_PAGES } from "@/components/Chips";
 import { REGION_CODES, portalsFor } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
 import { getLatestComputedAt, getTopSlugs } from "@/lib/data";
@@ -21,7 +21,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/about", freq: "monthly", priority: 0.3 },
     { path: "/privacy", freq: "monthly", priority: 0.1 },
     { path: "/terms", freq: "monthly", priority: 0.1 },
-    ...CATEGORY_SLUGS.map((c) => ({ path: `/category/${c}`, freq: "hourly" as const, priority: 0.7 })),
+    ...CATEGORY_PAGES.map((c) => ({ path: `/category/${c.slug}`, freq: "hourly" as const, priority: 0.7 })),
     ...REGION_CODES.flatMap((code) => {
       const c = code.toLowerCase();
       const list = portalsFor(code);

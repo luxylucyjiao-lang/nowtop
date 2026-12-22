@@ -18,6 +18,7 @@ import { cleanupNews, cleanupOldData } from "./cleanup";
 import { fillTaglines } from "./ai/tagline";
 import { translateTopics } from "./ai/translate";
 import { processPendingKeywords } from "./ai/process";
+import { aiReport } from "./ai/providers";
 import { recheckOldTopics, type Recheck } from "./ai/recheck";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
@@ -190,7 +191,7 @@ async function main() {
     try {
       const r = await recheckOldTopics(db, rechecked);
       rechecked = r.log;
-      if (r.detached || r.returned) console.log(`옛 제목 다시 확인: 나라가 어긋난 것 ${r.detached}개, 돌아온 것 ${r.returned}개 → 다시 정리 ${r.done}개`);
+      if (r.detached || r.returned) console.log(`::notice title=제목::옛 제목 다시 확인: 나라가 어긋난 것 ${r.detached}개, 돌아온 것 ${r.returned}개 → 다시 정리 ${r.done}개`);
     } catch (e) {
       console.log(`옛 제목 다시 확인 실패: ${e instanceof Error ? e.message : e}`);
     }
@@ -317,7 +318,9 @@ async function main() {
     }
   }
 
-  if (db) console.log(usageReport());
+  // ::notice 는 GitHub Actions 실행 화면 위쪽에 요약으로 남는다 (비밀값은 들어 있지 않다)
+  if (db) console.log(`::notice title=데이터베이스::${usageReport()}`);
+  if (db && !NO_AI) console.log(`::notice title=AI::${aiReport()}`);
 
   // 전부 실패했을 때만 오류 종료 (GitHub Actions에서 알림)
   if (results.length && results.every((r) => r.status === "failed")) process.exitCode = 1;

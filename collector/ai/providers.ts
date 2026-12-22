@@ -24,7 +24,8 @@ const DAILY_COOLDOWN_MS = 6 * 3600_000; // 하루 한도를 다 쓴 모델은 �
 // 모델별 "이 시각까지 쉬기"
 const resting = new Map<string, number>();
 function rest(model: string, message: string) {
-  const daily = /per day|daily|PerDay|quota/i.test(message);
+  // "quota"라는 말만으로는 알 수 없다: Gemini는 분당 제한에 걸려도 "exceeded your current quota"라고 답한다
+  const daily = /per day|daily|PerDay|\bTPD\b|\bRPD\b/i.test(message);
   resting.set(model, Date.now() + (daily ? DAILY_COOLDOWN_MS : COOLDOWN_MS));
 }
 
@@ -55,7 +56,10 @@ async function post(ctx: Ctx, url: string, headers: Record<string, string>, body
   }
   const json = (await res.json().catch(() => ({}))) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!res.ok) {
-    const msg = `${label} HTTP ${res.status}: ${json.error?.message ?? ""}`;
+    // 어떤 한도인지(분당/하루)는 Gemini의 경우 details 안의 quotaId에만 있다 (메시지는 300자에서 잘리므로 앞에 둔다)
+    const details = json.error?.details as { violations?: { quotaId?: string }[] }[] | undefined;
+    const quota = Array.isArray(details) ? details.flatMap((d) => d?.violations ?? []).map((v) => v.quotaId).filter(Boolean).join(", ") : "";
+    const msg = `${label} HTTP ${res.status}: ${quota ? `[${quota}] ` : ""}${json.error?.message ?? ""}`;
     // 429: 다음 모델로는 넘어가되 같은 모델로 다시 하지는 않는다
     if (res.status === 429) throw new AiError(msg, true, false);
     throw new AiError(msg, res.status >= 500);
@@ -151,6 +155,20 @@ async function callModel(ctx: Ctx, spec: ModelSpec, system: string, user: string
 const CN_PROVIDERS = new Set<string>(["zhipu", "hunyuan", "qianfan"]);
 export const POLITICS = "politics-society";
 
+// 모델마다 성공한 횟수와 실패 이유 (실행이 끝날 때 한 줄로 남긴다)
+const outcomes = new Map<string, { ok: number; bad: Map<string, number> }>();
+function note(model: string, error?: string) {
+  const o = outcomes.get(model) ?? { ok: 0, bad: new Map<string, number>() };
+  outcomes.set(model, o);
+  if (error === undefined) return void o.ok++;
+  // 기록은 공개 저장소에 남으므로 계정 번호처럼 보이는 것은 가린다
+  const why = error.replace(/\b(org|user|acct|proj|key|sk|gsk)[-_][\w-]+/gi, "$1_…").replace(/\b[0-9a-f]{16,}\b|\b\d{9,}\b/gi, "…").replace(/\S+@\S+/g, "…").replace(/\s+/g, " ").slice(0, 160);
+  o.bad.set(why, (o.bad.get(why) ?? 0) + 1);
+}
+export function aiReport(): string {
+  return [...outcomes].map(([m, o]) => `${m}: 성공 ${o.ok}${[...o.bad].slice(0, 3).map(([w, n]) => `, 실패 ${n} (${w})`).join("")}`).join(" | ") || "호출 없음";
+}
+
 // 설정된 순서대로 시도. 성공한 모델 이름과 응답, 그 앞에서 실패한 모델들의 오류를 돌려준다.
 // untilMs: 이 시각(밀리초)이 지나면 더 시도하지 않는다 (기본: 지금부터 3분)
 export async function callJson(
@@ -170,8 +188,10 @@ export async function callJson(
     try {
       const text = await callModel(ctx, spec, system, user);
       JSON.parse(text); // 형식이 깨진 응답이면 다음 모델로
+      note(spec.model);
       return { model: spec.model, text, skipped: errors };
     } catch (e) {
+      note(spec.model, e instanceof SyntaxError ? "JSON 형식 오류" : e instanceof Error ? e.message : String(e));
       errors.push(e instanceof SyntaxError ? `${spec.model}: JSON 형식 오류` : e instanceof Error ? e.message : String(e));
     }
   }

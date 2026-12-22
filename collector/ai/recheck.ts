@@ -41,11 +41,11 @@ export function placeMismatch(topicName: string, term: string, scopes: Set<strin
   return !found.some((c) => c.name.test(t) || c.words.some((w) => t.includes(w)));
 }
 
-export type Recheck = { id: number; at: string; raw?: boolean }; // raw: 하루 동안 AI 제목 없이 둔 것
+export type Recheck = { id: number; at: string; raw?: boolean; name?: string }; // raw: 하루 동안 AI 제목 없이 둔 것, name: 떼어 낸 이슈 이름
 
 export async function recheckOldTopics(db: SupabaseClient, before: Recheck[]): Promise<{ log: Recheck[]; detached: number; returned: number; done: number }> {
   const now = Date.now();
-  const log = before.filter((r) => now - +new Date(r.at) < FRESH_HOURS * 3600e3);
+  let log = before.filter((r) => now - +new Date(r.at) < FRESH_HOURS * 3600e3);
   const recent = new Set(log.map((r) => r.id));
   const pending = { ai_status: "pending", ai_attempts: 0 };
   // 하루가 지난 것은 다시 보통 검색어로 돌려놓는다 (다음에 뜨면 새로 정리된다)
@@ -57,11 +57,18 @@ export async function recheckOldTopics(db: SupabaseClient, before: Recheck[]): P
 
   const snaps = await latestSnapshots(db);
   type Kw = { id: number; text: string; topic: number; google: boolean; best: number };
+  // 지난번에 AI가 답을 못 준 것(아직 대기 중): 하루를 기다리지 않고 이번에 다시 묻는다
+  const retry = new Map<number, Kw & { here: Set<string> }>();
   const kws = new Map<number, Kw>();
   const scopes = new Map<number, Set<string>>(); // 이슈 → 지금 뜬 나라 (모든 출처)
   for (const r of await latestShownItems(db, snaps)) {
     const topic = r.keywords?.topic_id;
     const s = snaps.get(r.snapshot_id);
+    if (s && r.keywords?.ai_status === "pending" && recent.has(r.keyword_id) && !r.keywords.is_sensitive) {
+      const k = retry.get(r.keyword_id) ?? { id: r.keyword_id, text: r.keywords.text, topic: topic ?? 0, google: true, best: 99, here: new Set<string>() };
+      k.here.add(s.scope);
+      retry.set(k.id, k);
+    }
     if (!topic || !s || r.keywords!.is_sensitive || r.rank > SOURCES[s.source_id].show) continue;
     (scopes.get(topic) ?? scopes.set(topic, new Set()).get(topic)!).add(s.scope);
     const k = kws.get(r.keyword_id) ?? { id: r.keyword_id, text: r.keywords!.text, topic, google: true, best: 99 };
@@ -91,9 +98,29 @@ export async function recheckOldTopics(db: SupabaseClient, before: Recheck[]): P
     if (age > FRESH_HOURS && placeMismatch(t.name, k.text, scopes.get(k.topic)!)) wrong.push(k);
     else if (age > RETURN_HOURS && seen.length && !seen.includes(1) && !seen.includes(2)) back.push(k);
   }
+  const nameOf = new Map<number, string>();
+  for (const k of wrong) nameOf.set(k.id, topics.get(k.topic)!.name);
+  const nowIn = new Map<number, Set<string>>(wrong.map((k) => [k.id, scopes.get(k.topic)!]));
+  if (retry.size) {
+    const oldName = new Map(log.map((r) => [r.id, r.name]));
+    const ts = [...new Set([...retry.values()].map((k) => k.topic).filter((t) => t && !topics.has(t)))];
+    const { data, error } = ts.length ? await db.from("topics").select("id, name").in("id", ts) : { data: [], error: null };
+    if (error) throw new Error(`이슈 조회 실패: ${error.message}`);
+    for (const t of data ?? []) topics.set(t.id, { name: t.name, made: 0 });
+    for (const k of retry.values()) {
+      if (k.topic) {
+        if (topics.has(k.topic)) back.push(k);
+        continue;
+      }
+      wrong.push(k);
+      nowIn.set(k.id, k.here);
+      if (oldName.get(k.id)) nameOf.set(k.id, oldName.get(k.id)!);
+    }
+    log = log.filter((r) => !retry.has(r.id));
+  }
   if (!wrong.length && !back.length) return { log, detached: 0, returned: 0, done: 0 };
 
-  for (const k of wrong) console.log(`  나라가 어긋난 제목: ${k.text} ← ${topics.get(k.topic)!.name} (지금 ${[...scopes.get(k.topic)!].slice(0, 5).join(", ")})`);
+  for (const k of wrong) console.log(`  나라가 어긋난 제목: ${k.text} ← ${nameOf.get(k.id) ?? "?"} (지금 ${[...nowIn.get(k.id)!].slice(0, 5).join(", ")})`);
   for (const [part, patch] of [[wrong, { ...pending, topic_id: null }], [back, pending]] as const) {
     if (!part.length) continue;
     const { error } = await db.from("keywords").update(patch).in("id", part.map((k) => k.id));
@@ -107,11 +134,11 @@ export async function recheckOldTopics(db: SupabaseClient, before: Recheck[]): P
     only: all.map((k) => k.id),
     full: true,
     // 근거가 될 최근 뉴스가 없으면 원래 이슈로 다시 묶지 않는다
-    avoidWithoutNews: new Map(wrong.map((k) => [k.id, topics.get(k.topic)!.name])),
+    avoidWithoutNews: nameOf,
     current: new Map(back.map((k) => [k.id, topics.get(k.topic)!.name])),
     reject: (id, topic, summary) => {
       const k = byId.get(id);
-      const here = k && scopes.get(k.topic)!;
+      const here = nowIn.get(id);
       // 이름에 나라가 없어도 설명이 다른 나라 이야기면 받지 않는다 (예: 나이지리아의 "pl" → 폴란드 배달 앱 "Pyszne.pl")
       const bad = !!k && (placeMismatch(topic, k.text, here!) || placeMismatch(summary, k.text, here!));
       if (bad) raw.add(id);
@@ -124,5 +151,5 @@ export async function recheckOldTopics(db: SupabaseClient, before: Recheck[]): P
     if (error) throw new Error(`원래 검색어로 두기 실패: ${error.message}`);
     console.log(`  다시 물어도 나라가 어긋나 원래 검색어만 보여 줌: ${[...raw].map((id) => byId.get(id)!.text).join(", ")}`);
   }
-  return { log: [...log, ...all.map((k) => ({ id: k.id, at, ...(raw.has(k.id) ? { raw: true } : {}) }))], detached: wrong.length, returned: back.length, done: done.done };
+  return { log: [...log, ...all.map((k) => ({ id: k.id, at, ...(raw.has(k.id) ? { raw: true } : {}), ...(nameOf.has(k.id) ? { name: nameOf.get(k.id) } : {}) }))], detached: wrong.length, returned: back.length, done: done.done };
 }

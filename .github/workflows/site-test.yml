@@ -1,4 +1,4 @@
-# 시험용: 가짜 데이터로 사이트 전체를 만들어 임시 주소(nowtop-site-test)에 올린다. nowtop.day 와는 연결되어 있지 않다
+# 시험용: 지금 공개된 실제 데이터로 사이트 전체를 만들어 임시 주소(nowtop-site-test)에 올린다. nowtop.day 와는 연결되어 있지 않다
 name: site-test
 
 on:
@@ -23,17 +23,19 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/fake-bundle.mts fake.json
+      # 한 번만 받아서 끝까지 같은 데이터로 만든다 (도중에 새 파일이 올라와도 섞이지 않게)
+      - name: data
+        run: curl -sSf --compressed --retry 3 -o data.json https://pub-bf6767060515407d9d7ce445bb01b6a3.r2.dev/bundle-v1.json
       - name: build
         run: npx next build
         env:
-          BUNDLE_FILE: ${{ github.workspace }}/fake.json
+          BUNDLE_FILE: ${{ github.workspace }}/data.json
           SITE_URL: https://nowtop.day
           NEXT_TELEMETRY_DISABLED: 1
       - name: arrange
         run: npx tsx scripts/site.mts
         env:
-          BUNDLE_FILE: ${{ github.workspace }}/fake.json
+          BUNDLE_FILE: ${{ github.workspace }}/data.json
       - name: upload pack
         id: pack
         run: |

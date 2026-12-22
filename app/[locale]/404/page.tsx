@@ -1,5 +1,5 @@
-// 없는 주소(404): 그 언어로 안내 팝업을 띄우고 3초 뒤 전 세계 순위로 자동으로 돌아간다
-import { locale as rootLocale } from "next/root-params";
+// 없는 주소(404)일 때 Worker(cloudflare/site)가 404 상태로 내보내는 화면: 그 언어로 안내 팝업을 띄우고 3초 뒤 전 세계 순위로 자동으로 돌아간다
+import type { Metadata } from "next";
 import { NotFoundModal } from "@/components/NotFoundModal";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 
@@ -15,8 +15,10 @@ const TEXT: Record<Locale, { title: string; body: string; after: string }> = {
   fr: { title: "Page introuvable", body: "L'adresse est peut-être erronée, ou le sujet est sorti du classement.", after: "Retour au classement mondial dans {n} s" },
 };
 
-export default async function NotFound() {
-  const l = await rootLocale();
+export const metadata: Metadata = { robots: { index: false } };
+
+export default async function NotFound({ params }: PageProps<"/[locale]/404">) {
+  const { locale: l } = await params;
   const locale: Locale = hasLocale(l) ? l : "en";
   const t = TEXT[locale];
   return (

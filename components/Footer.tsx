@@ -1,5 +1,5 @@
 // 페이지 맨 아래: 안내 링크 · 저작권 (데이터 출처와 라이선스는 '순위는 이렇게 매깁니다' 페이지에)
-import Link from "next/link";
+import Link from "@/components/Link";
 import { DICT, SITE_NAME, type Locale } from "@/lib/i18n";
 
 // 문의 주소는 .env.local 의 CONTACT_EMAIL (비어 있으면 문의 링크를 숨긴다)

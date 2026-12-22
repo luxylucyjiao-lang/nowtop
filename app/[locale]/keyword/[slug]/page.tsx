@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { locale as rootLocale } from "next/root-params";
+import Link from "@/components/Link";
 import { Suspense } from "react";
 import { TRENDING, getRegion, portalsFor } from "@/config/countries";
 import { MUSIC_CHARTS, isSearch, isTrend, type SourceId } from "@/config/sources";
@@ -26,12 +25,8 @@ import { RegionTabs } from "@/components/RegionTabs";
 import { ShareBar } from "@/components/ShareBar";
 import { OriginalSearch, SearchLinks } from "@/components/SearchLinks";
 import { QUICK_COUNTRIES } from "@/components/RegionNav";
-import { getTopCountries, getTopSlugs, getTopicDetail } from "@/lib/data";
+import { getAllSlugs, getTopCountries, getTopicDetail } from "@/lib/data";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
-
-// 배포할 때 미리 만들어 두는 상위 이슈 수 (언어 9개씩). 나머지는 처음 방문할 때 만들어 저장한다.
-// 너무 많으면 배포 중 데이터베이스 요청이 몰려 가끔 실패한다 (2026-12-16 100 → 30)
-const PRERENDER_TOP = 30;
 
 type Props = PageProps<"/[locale]/keyword/[slug]">;
 
@@ -69,9 +64,9 @@ function decode(s: string) {
   }
 }
 
-// 배포할 때 지금 종합 순위 상위 이슈 페이지를 미리 만들어 둔다 (나머지는 처음 열 때 만들고 저장)
+// 지금 어느 목록에든 있는 이슈를 모두 만든다. 상위 이슈는 파일로, 나머지는 R2 묶음으로 올린다 (scripts/site.mts)
 export async function generateStaticParams() {
-  return (await getTopSlugs(PRERENDER_TOP)).map((slug) => ({ slug }));
+  return (await getAllSlugs()).slice(0, Number(process.env.KEYWORD_MAX) || undefined).map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -224,8 +219,7 @@ async function TopNav({ locale }: { locale: Locale }) {
 }
 
 export default async function KeywordPage({ params }: Props) {
-  // 언어는 미리 알려진 값(root param)이라 바로 읽고, 키워드는 아래 Suspense 안에서 읽는다
-  const l = await rootLocale();
+  const { locale: l } = await params;
   const locale: Locale = hasLocale(l) ? l : "en";
   return (
     <>

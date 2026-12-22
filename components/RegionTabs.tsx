@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { useRef, useSyncExternalStore, type RefObject } from "react";
 import { CONTINENTS, COUNTRIES, getRegion, REGIONS } from "@/config/countries";
 import { DICT, type Locale } from "@/lib/i18n";

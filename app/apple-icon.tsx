@@ -1,6 +1,7 @@
 // 아이폰 홈 화면 아이콘 (180×180): 먹색 바탕에 크림색 N
 import { ImageResponse } from "next/og";
 
+export const dynamic = "force-static";
 export const size = { width: 180, height: 180 };
 export const contentType = "image/png";
 

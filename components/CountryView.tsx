@@ -1,5 +1,6 @@
-import Link from "next/link";
-import { CategoryChips, Chips, findCategory } from "@/components/Chips";
+import Link from "@/components/Link";
+import { CategoryFilter } from "@/components/CategoryFilter";
+import { CATEGORY_PAGES, Chips } from "@/components/Chips";
 import { TRENDING, getRegion, portalsFor, type Portal } from "@/config/countries";
 import { LIMITS } from "@/config/limits";
 import { SOURCES } from "@/config/sources";
@@ -15,45 +16,46 @@ import { TREND, portalName } from "@/lib/trendText";
 export { countryPath };
 
 
-export function countryHeading(locale: Locale, code: string, source?: Portal, category?: string) {
+export function countryHeading(locale: Locale, code: string, source?: Portal) {
   const t = DICT[locale];
   const c = getRegion(code);
   if (!c) return "";
-  const cat = category ? findCategory(category)?.name[locale] : undefined;
-  const src = source ? portalName(source, locale) : undefined;
-  if (cat) return t.countryCategoryHeading(c.name[locale], cat, src);
   if (source === TRENDING) return TREND[locale].countryHeading(c.name[locale]);
-  return src ? t.countrySourceHeading(c.name[locale], src) : t.countryHeading(c.name[locale]);
+  return source ? t.countrySourceHeading(c.name[locale], portalName(source, locale)) : t.countryHeading(c.name[locale]);
 }
 
-// 나라별 페이지 본문: 플랫폼(종합 또는 하나) × 카테고리(전체 또는 하나)
+// 나라별 페이지 본문: 플랫폼(종합 또는 하나). 카테고리는 같은 페이지에서 걸러 본다
 export async function CountryView({
   code,
   locale,
   source,
-  category,
 }: {
   code: string;
   locale: Locale;
   source?: Portal;
-  category?: string;
 }) {
   const t = DICT[locale];
   const c = getRegion(code);
   if (!c) return <p className="px-5 py-10 text-muted">{t.noData}</p>;
-  const data = await getCountryRanking(c.code, locale, LIMITS.country, source, category);
+  const data = await getCountryRanking(c.code, locale, LIMITS.country, source);
   const platforms = portalsFor(c.code);
   const tabs = [
-    { key: "all", label: t.allSources, href: countryPath(locale, c.code, undefined, category) },
-    ...platforms.map((s) => ({ key: s, label: portalName(s, locale), href: countryPath(locale, c.code, s, category) })),
+    { key: "all", label: t.allSources, href: countryPath(locale, c.code) },
+    ...platforms.map((s) => ({ key: s, label: portalName(s, locale), href: countryPath(locale, c.code, s) })),
   ];
   const twoRows = platforms.length > 1;
+  // 이 목록에 실제로 있는 카테고리만
+  const here = new Set(data.items.map((it) => it.category));
+  const cats = [
+    { key: "all", label: t.allCategories, href: "#all" },
+    ...CATEGORY_PAGES.filter((x) => here.has(x.slug)).map((x) => ({ key: x.slug, label: x.name[locale], href: `#${x.slug}` })),
+  ];
   return (
     <>
       <RegionNav locale={locale} active={c.code} />
       <section className="px-5 pt-7 pb-2">
-        <ListMark label={countryHeading(locale, c.code, source, category)} />
-        <h1 className="font-serif text-[28px] leading-[1.3] font-bold">{countryHeading(locale, c.code, source, category)}</h1>
+        <ListMark label={countryHeading(locale, c.code, source)} />
+        <h1 className="font-serif text-[28px] leading-[1.3] font-bold">{countryHeading(locale, c.code, source)}</h1>
         {data.collectedAt && (
           <p className="mt-2 text-xs text-faint">
             {source && source !== TRENDING && SOURCES[source].intervalHours >= 24 ? formatDay(data.collectedAt, locale) : formatTime(data.collectedAt, locale)}
@@ -61,14 +63,9 @@ export async function CountryView({
         )}
       </section>
       {twoRows && <Chips chips={tabs} active={source ?? "all"} label={t.platformNav} />}
-      <CategoryChips
-        locale={locale}
-        active={category ?? "all"}
-        allHref={countryPath(locale, c.code, source)}
-        hrefFor={(slug) => countryPath(locale, c.code, source, slug)}
-        variant={twoRows ? "text" : "tabs"}
-        only={data.categories}
-      />
+      <CategoryFilter chips={cats} label={t.categoryNav} variant={twoRows ? "text" : "tabs"} />
+      {/* 고른 카테고리가 아닌 줄을 숨긴다 (components/CategoryFilter.tsx가 고른 것을 표시) */}
+      <style>{cats.slice(1).map((x) => `#rank-filter[data-cat="${x.key}"] li[data-cat]:not([data-cat="${x.key}"])`).join(",") + "{display:none}"}</style>
       {data.only.length > 0 && (
         <section className="border-b border-line px-5 pt-5 pb-4">
           <h2 className="text-[13px] font-semibold">{OVERLAP[locale].onlyTitle(c.name[locale])}</h2>
@@ -86,16 +83,18 @@ export async function CountryView({
         </section>
       )}
       {data.items.length ? (
-        <RankList items={data.items} locale={locale} firstScreen={LIMITS.country} summaries={3} mode="country" />
+        <div id="rank-filter">
+          <RankList items={data.items} locale={locale} firstScreen={LIMITS.country} summaries={3} mode="country" />
+        </div>
       ) : (
-        <p className="px-5 py-10 text-[15px] text-muted">{t.noCategoryItems}</p>
+        <p className="px-5 py-10 text-[15px] text-muted">{t.noData}</p>
       )}
     </>
   );
 }
 
 // 페이지 설명(meta description)용 상위 키워드
-export async function countryTopTitles(code: string, locale: Locale, source?: Portal, category?: string) {
-  const data = await getCountryRanking(code.toUpperCase(), locale, LIMITS.country, source, category);
+export async function countryTopTitles(code: string, locale: Locale, source?: Portal) {
+  const data = await getCountryRanking(code.toUpperCase(), locale, LIMITS.country, source);
   return data.items.slice(0, 5).map((it) => it.title);
 }

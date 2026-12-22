@@ -1,7 +1,13 @@
 // /{언어}/rss.xml: 지금 세계 검색 순위 상위 30개 (네이버 서치어드바이저 등 RSS 제출용)
+import { LOCALES } from "@/config/limits";
 import { getGlobalRanking } from "@/lib/data";
 import { DICT, SITE_NAME, hasLocale } from "@/lib/i18n";
 import { SITE } from "@/lib/seo";
+
+export const dynamic = "force-static";
+export function generateStaticParams() {
+  return LOCALES.map((locale) => ({ locale }));
+}
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 

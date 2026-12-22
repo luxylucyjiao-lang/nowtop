@@ -1,7 +1,7 @@
 "use client";
 
 // 언어 선택 메뉴: 누르면 언어 목록이 펼쳐지고, 고르면 같은 페이지의 그 언어 버전으로 이동한다
-import Link from "next/link";
+import Link from "@/components/Link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { LOCALES, LOCALE_NAMES } from "@/config/limits";
@@ -54,7 +54,7 @@ export function LangSwitch({ locale, label }: { locale: Locale; label: string })
                 hrefLang={l}
                 lang={l}
                 onClick={() => {
-                  // 고른 언어를 기억해 두었다가 주소만 치고 들어와도 그 언어로 연다 (proxy.ts)
+                  // 고른 언어를 기억해 두었다가 주소만 치고 들어와도 그 언어로 연다 (cloudflare/site/worker.js)
                   document.cookie = `nowtop-locale=${l}; path=/; max-age=31536000; samesite=lax`;
                   if (menu.current) menu.current.open = false;
                 }}

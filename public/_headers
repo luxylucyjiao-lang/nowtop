@@ -1,0 +1,22 @@
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+/apple-icon*
+  Content-Type: image/png
+/en/opengraph-image*
+  Content-Type: image/png
+/ko/opengraph-image*
+  Content-Type: image/png
+/ja/opengraph-image*
+  Content-Type: image/png
+/zh/opengraph-image*
+  Content-Type: image/png
+/es/opengraph-image*
+  Content-Type: image/png
+/pt/opengraph-image*
+  Content-Type: image/png
+/id/opengraph-image*
+  Content-Type: image/png
+/de/opengraph-image*
+  Content-Type: image/png
+/fr/opengraph-image*
+  Content-Type: image/png

@@ -1,0 +1,6 @@
+/:locale/country/:code/youtube-music /:locale/country/:code/trending 301
+/:locale/country/:code/youtube-music/:category /:locale/country/:code/trending#:category 301
+/:locale/country/:code/youtube /:locale/country/:code/trending 301
+/:locale/country/:code/youtube/:category /:locale/country/:code/trending#:category 301
+/:locale/country/:code/all/:category /:locale/country/:code#:category 301
+/:locale/country/:code/:source/:category /:locale/country/:code/:source#:category 301

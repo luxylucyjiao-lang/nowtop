@@ -1,5 +1,5 @@
 // 대륙별 순위 화면 (검색 순위 / 트렌드 콘텐츠). 전 세계 순위와 같은 계산을 그 대륙 나라들의 목록으로만 한다
-import Link from "next/link";
+import Link from "@/components/Link";
 import { Chips } from "@/components/Chips";
 import { ListMark } from "@/components/BackNav";
 import { RankList } from "@/components/RankList";

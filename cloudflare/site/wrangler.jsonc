@@ -1,0 +1,10 @@
+{
+  // 새 사이트 (cloudflare/site/worker.ts). PACK(지금 묶음 파일 이름)은 배포할 때 --var 로 준다
+  "name": "nowtop-site",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": { "directory": "../../out", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "nowtop-data" }],
+  "vars": { "PACK": "" }
+}

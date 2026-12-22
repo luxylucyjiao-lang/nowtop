@@ -1,6 +1,7 @@
 // 화면용 데이터 파일 (Cloudflare R2). 수집기가 매시간 데이터베이스를 한 번 읽어 이 파일을 만들고 (collector/bundle.ts),
 // 사이트는 데이터베이스 대신 이 파일만 읽는다. 2026-12 Supabase 무료 전송량(월 5GB) 초과로 도입:
 // 페이지마다 같은 목록을 데이터베이스에서 다시 읽던 것이 원인이었다. R2는 밖으로 나가는 전송량이 무료다.
+import { readFile } from "node:fs/promises";
 import type { AlwaysStats, LatestItem, SeriesInfo, Snap } from "../collector/ranking";
 import { SOURCES } from "../config/sources";
 
@@ -129,39 +130,19 @@ export function seriesFrom(ix: BundleIndex, rows: LatestItem[]): SeriesInfo {
   return { parentOf, members };
 }
 
-// 사이트: 파일을 읽어 둔다. 1분 안에 다시 부르면 그대로, 그 뒤에는 바뀌었는지만 묻는다 (안 바뀌면 304, 거의 0바이트)
-let memo: { at: number; etag: string | null; ix: BundleIndex } | null = null;
-let inflight: Promise<BundleIndex> | null = null;
-const FRESH_MS = 60_000;
-
-async function fetchIndex(): Promise<BundleIndex> {
-  const headers: Record<string, string> = {};
-  if (memo?.etag) headers["if-none-match"] = memo.etag;
-  let res: Response;
-  try {
-    res = await fetch(`${BUNDLE_BASE}/${BUNDLE_KEY}`, { headers, cache: "no-store", signal: AbortSignal.timeout(20_000) });
-  } catch (e) {
-    if (memo) return memo.ix; // 잠시 못 읽으면 직전 것을 쓴다
-    throw e;
+// 사이트 만들기: 파일을 한 번만 읽는다 (BUNDLE_FILE이 있으면 내려받아 둔 파일. 페이지 전체가 같은 시점의 데이터를 쓰게)
+// 페이지 종류마다 이 코드가 따로 실리므로, 프로세스 전체에서 하나만 두고 함께 쓴다 (메모리)
+const shared = globalThis as { nowtopBundle?: Promise<BundleIndex> };
+async function read(): Promise<BundleIndex> {
+  const file = process.env.BUNDLE_FILE?.trim();
+  let b: Bundle;
+  if (file) b = JSON.parse(await readFile(/* turbopackIgnore: true */ file, "utf8")) as Bundle;
+  else {
+    const res = await fetch(`${BUNDLE_BASE}/${BUNDLE_KEY}`, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`데이터 파일 읽기 실패: HTTP ${res.status}`);
+    b = (await res.json()) as Bundle;
   }
-  if (res.status === 304 && memo) {
-    memo.at = Date.now();
-    return memo.ix;
-  }
-  if (!res.ok) {
-    if (memo) return memo.ix;
-    throw new Error(`데이터 파일 읽기 실패: HTTP ${res.status}`);
-  }
-  const b = (await res.json()) as Bundle;
   if (b.v !== BUNDLE_VERSION) throw new Error(`데이터 파일 형식이 다름: ${b.v}`);
-  memo = { at: Date.now(), etag: res.headers.get("etag"), ix: indexBundle(b) };
-  return memo.ix;
+  return indexBundle(b);
 }
-
-export async function loadBundle(): Promise<BundleIndex> {
-  if (memo && Date.now() - memo.at < FRESH_MS) return memo.ix;
-  inflight ??= fetchIndex().finally(() => {
-    inflight = null;
-  });
-  return inflight;
-}
+export const loadBundle = () => (shared.nowtopBundle ??= read());

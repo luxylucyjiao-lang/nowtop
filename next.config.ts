@@ -1,18 +1,10 @@
 import type { NextConfig } from "next";
 
+// 모든 페이지를 완성된 파일(out/)로 미리 만든다. Cloudflare는 이 파일을 보여 주기만 한다 (scripts/site.mts, cloudflare/site)
+// 예전 주소를 새 주소로 보내는 규칙은 public/_redirects
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
-  // 유튜브·유튜브 음악 탭은 "트렌드 콘텐츠"(유튜브 + 애플 뮤직) 탭으로 합쳐졌다 (예전 주소·검색 결과가 깨지지 않게)
-  async redirects() {
-    return [
-      { source: "/:locale/country/:code/youtube-music", destination: "/:locale/country/:code/trending/music", permanent: true },
-      { source: "/:locale/country/:code/youtube-music/:category", destination: "/:locale/country/:code/trending/:category", permanent: true },
-      { source: "/:locale/country/:code/youtube", destination: "/:locale/country/:code/trending", permanent: true },
-      { source: "/:locale/country/:code/youtube/:category", destination: "/:locale/country/:code/trending/:category", permanent: true },
-    ];
-  },
+  output: "export",
+  experimental: { cpus: 4 }, // GitHub 서버와 같은 수. 더 늘리면 메모리가 모자라 오히려 느려진다
   turbopack: {
     rules: {
       "*.css": {

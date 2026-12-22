@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/Link";
 import type { RankItem } from "@/lib/data";
 import { DICT, type Locale } from "@/lib/i18n";
 import { RankChange, hoursOnList } from "./RankList";

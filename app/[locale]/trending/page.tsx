@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { notFound } from "next/navigation";
 import { CategoryChips, Chips } from "@/components/Chips";
 import { ListMark } from "@/components/BackNav";

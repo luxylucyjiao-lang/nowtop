@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { locale as rootLocale } from "next/root-params";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { REGION_CODES, isLite, getRegion, portalsFor, type Portal } from "@/config/countries";
+import { REGION_CODES, getRegion, portalsFor, type Portal } from "@/config/countries";
 import { languages } from "@/lib/seo";
 
 import { CountryView, countryHeading, countryTopTitles } from "@/components/CountryView";
@@ -18,8 +17,7 @@ function validSource(code: string, source: string): Portal | null {
 }
 
 export function generateStaticParams() {
-  // 가벼운 나라는 배포 때 미리 만들지 않고 처음 열 때 만든다 (배포 시간)
-  return REGION_CODES.filter((c) => !isLite(c)).flatMap((c) =>
+  return REGION_CODES.flatMap((c) =>
     portalsFor(c).length > 1 ? portalsFor(c).map((s) => ({ code: c.toLowerCase(), source: s })) : [],
   );
 }
@@ -48,7 +46,7 @@ async function Content({ params, locale }: { params: Props["params"]; locale: Lo
 }
 
 export default async function CountrySourcePage({ params }: Props) {
-  const l = await rootLocale();
+  const { locale: l } = await params;
   const locale: Locale = hasLocale(l) ? l : "en";
   return (
     <Suspense fallback={<RegionTabs locale={locale} active="" />}>

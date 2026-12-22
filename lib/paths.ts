@@ -1,11 +1,10 @@
 // 페이지 주소 만들기 (서버·브라우저 공용)
 
 // 나라 페이지 주소: /ko/country/kr (종합), /ko/country/kr/youtube (플랫폼),
-// /ko/country/kr/all/sports (종합+카테고리), /ko/country/kr/youtube/sports (플랫폼+카테고리)
+// /ko/country/kr#sports, /ko/country/kr/wikipedia#sports (같은 페이지에서 카테고리만 걸러 보기)
 export function countryPath(locale: string, code: string, source?: string, category?: string) {
   const base = `/${locale}/country/${code.toLowerCase()}`;
-  if (category) return `${base}/${source ?? "all"}/${category}`;
-  return source ? `${base}/${source}` : base;
+  return (source ? `${base}/${source}` : base) + (category ? `#${category}` : "");
 }
 
 // 목록 주소를 거꾸로 읽기: 어느 나라·플랫폼·카테고리 목록인지

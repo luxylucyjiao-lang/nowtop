@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/Link";
 import { CATEGORIES } from "@/config/categories";
 import { getRegion } from "@/config/countries";
 import { SOURCES } from "@/config/sources";
@@ -78,10 +78,9 @@ function Row({
     hours !== null && hours >= 1 && item.change !== "new" ? t.onListFor(hours) : null,
   ].filter(Boolean);
   return (
-    <li className="border-b border-line last:border-0">
+    <li data-cat={item.category ?? "other"} className="border-b border-line last:border-0">
       <Link
         href={`/${locale}/keyword/${encodeURIComponent(item.slug)}`}
-        prefetch={true}
         className="group relative block py-3.5 pr-11 pl-5 hover:bg-fg/[0.025]"
       >
         {/* 누르면 상세 페이지로 간다는 표시 */}

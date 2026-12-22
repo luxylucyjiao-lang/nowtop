@@ -7,6 +7,8 @@ import { LOCALES } from "@/config/limits";
 import { getLatestComputedAt, getTopSlugs } from "@/lib/data";
 import { SITE, languages } from "@/lib/seo";
 
+export const dynamic = "force-static";
+
 const TOP_TOPICS = 200;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {

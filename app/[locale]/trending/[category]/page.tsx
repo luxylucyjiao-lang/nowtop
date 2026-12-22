@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { locale as rootLocale } from "next/root-params";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CATEGORY_PAGES, CategoryChips, Chips, findCategory } from "@/components/Chips";
@@ -69,7 +68,7 @@ async function Content({ params, locale }: { params: Props["params"]; locale: Lo
 }
 
 export default async function TrendingCategoryPage({ params }: Props) {
-  const l = await rootLocale();
+  const { locale: l } = await params;
   const locale: Locale = hasLocale(l) ? l : "en";
   return (
     <>

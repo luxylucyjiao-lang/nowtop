@@ -49,25 +49,32 @@ async function topicPage(env: Env, path: string): Promise<Response | null> {
 
 const worker = {
   async fetch(req: Request, env: Env): Promise<Response> {
-    const url = new URL(req.url);
-    if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
-    let path = url.pathname;
-    try {
-      path = decodeURIComponent(path);
-    } catch {}
-    const verify = VERIFY_FILES.find((f) => path === `/${f}`);
-    if (verify) return new Response(`${verify.startsWith("google") ? "google" : "naver"}-site-verification: ${verify}`, { headers: { "content-type": "text/html; charset=utf-8" } });
-    const [, locale, kind, slug, extra] = path.split("/");
-    if (!isLocale(locale) && !path.includes(".")) {
-      const to = `/${pickLocale(req)}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
-      return new Response(null, { status: 307, headers: { location: to, vary: "accept-language, cookie", "cache-control": "private, no-store" } });
-    }
-    if (kind === "keyword" && slug && !extra) {
-      const hit = await topicPage(env, `/${locale}/keyword/${slug}`);
-      if (hit) return hit;
-    }
-    const nf = await env.ASSETS.fetch(new URL(`/${isLocale(locale) ? locale : DEFAULT_LOCALE}/404`, url));
-    return new Response(nf.body, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    const res = await answer(req, env);
+    // 시험 주소는 검색에 나오지 않게 (파일로 된 페이지는 public/_headers 가 같은 일을 한다)
+    if (new URL(req.url).hostname.endsWith(".workers.dev")) res.headers.set("x-robots-tag", "noindex");
+    return res;
   },
 };
+
+async function answer(req: Request, env: Env): Promise<Response> {
+  const url = new URL(req.url);
+  if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
+  let path = url.pathname;
+  try {
+    path = decodeURIComponent(path);
+  } catch {}
+  const verify = VERIFY_FILES.find((f) => path === `/${f}`);
+  if (verify) return new Response(`${verify.startsWith("google") ? "google" : "naver"}-site-verification: ${verify}`, { headers: { "content-type": "text/html; charset=utf-8" } });
+  const [, locale, kind, slug, extra] = path.split("/");
+  if (!isLocale(locale) && !path.includes(".")) {
+    const to = `/${pickLocale(req)}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
+    return new Response(null, { status: 307, headers: { location: to, vary: "accept-language, cookie", "cache-control": "private, no-store" } });
+  }
+  if (kind === "keyword" && slug && !extra) {
+    const hit = await topicPage(env, `/${locale}/keyword/${slug}`);
+    if (hit) return hit;
+  }
+  const nf = await env.ASSETS.fetch(new URL(`/${isLocale(locale) ? locale : DEFAULT_LOCALE}/404`, url));
+  return new Response(nf.body, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
 export default worker;

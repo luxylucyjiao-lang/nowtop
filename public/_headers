@@ -20,3 +20,5 @@
   Content-Type: image/png
 /fr/opengraph-image*
   Content-Type: image/png
+https://:worker.:account.workers.dev/*
+  X-Robots-Tag: noindex

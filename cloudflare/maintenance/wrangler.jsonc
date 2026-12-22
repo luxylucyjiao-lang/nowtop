@@ -1,0 +1,11 @@
+{
+  // 점검 안내 화면. nowtop.day 의 DNS 가 "프록시됨"(주황 구름)이어야 이 연결이 작동한다
+  "name": "nowtop-maintenance",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "nowtop.day/*", "zone_name": "nowtop.day" },
+    { "pattern": "www.nowtop.day/*", "zone_name": "nowtop.day" }
+  ]
+}

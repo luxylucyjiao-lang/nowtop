@@ -14,11 +14,29 @@ export type RankedItem = {
   news: { title: string; publisher: string | null; url: string; publishedAt: string | null }[];
 };
 
+// 데이터베이스 사용량 재기 (무료 한도: 전송량 월 5GB). 압축을 푼 크기라 실제 청구되는 양보다 크게 나온다
+const usage = { requests: 0, bytes: 0, by: new Map<string, { n: number; bytes: number }>() };
+const metered: typeof fetch = async (input, init) => {
+  const res = await fetch(input, init);
+  const size = (await res.clone().arrayBuffer()).byteLength;
+  const table = new URL(input instanceof Request ? input.url : String(input)).pathname.split("/").pop() ?? "";
+  const t = usage.by.get(table) ?? { n: 0, bytes: 0 };
+  usage.by.set(table, { n: t.n + 1, bytes: t.bytes + size });
+  usage.requests++;
+  usage.bytes += size;
+  return res;
+};
+export function usageReport(): string {
+  const mb = (n: number) => `${(n / 1e6).toFixed(2)}MB`;
+  const top = [...usage.by].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 6);
+  return `데이터베이스 사용: 요청 ${usage.requests}번, 받은 양 ${mb(usage.bytes)} (${top.map(([k, v]) => `${k} ${v.n}번 ${mb(v.bytes)}`).join(", ")})`;
+}
+
 export function adminClient(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 가 설정되지 않음");
-  return createClient(url, key, { auth: { persistSession: false } });
+  return createClient(url, key, { auth: { persistSession: false }, global: { fetch: metered } });
 }
 
 export async function startRun(db: SupabaseClient, sourceId: SourceId, scope: string | null): Promise<number> {

@@ -26,6 +26,7 @@ const BUCKET = "nowtop-data";
 const HISTORY_HOURS = 72;
 const CHUNK = 200;
 const PAGE = 1000;
+const PAST_HOURS = 3; // 내려간 이슈를 파일에 담아 두는 시간 (사이트 만들기가 한두 번 실패해도 보관 페이지가 만들어지게)
 
 // 지난 파일 받기 (없거나 형식이 다르면 처음부터 만든다)
 export async function previousBundle(): Promise<Bundle | null> {
@@ -99,7 +100,8 @@ export async function buildBundle(db: SupabaseClient, prev: Bundle | null): Prom
   for (const t of await readMeta("parent_id", seriesIds)) if (!meta.has(t.id)) meta.set(t.id, t);
 
   // 이슈 설명: 지난 파일 이후 바뀐 이슈만 다시 읽는다
-  const prevTopics = new Map((prev?.topics ?? []).map((t) => [t.id, t]));
+  const gone = new Set((prev?.past ?? []).map((p) => p.id)); // 내려갔다가 돌아온 이슈는 다시 읽는다
+  const prevTopics = new Map((prev?.topics ?? []).filter((t) => !gone.has(t.id)).map((t) => [t.id, t]));
   const since = prev?.locsSince ?? "";
   const stale = [...meta.values()]
     .filter((t) => !hasLocStamp || !prevTopics.has(t.id) || !t.loc_updated_at || t.loc_updated_at >= since)
@@ -168,7 +170,8 @@ export async function buildBundle(db: SupabaseClient, prev: Bundle | null): Prom
   for (const g of global?.rows ?? []) if (g.topic_id) everRanked.add(g.topic_id);
 
   // 뉴스: 새 키워드는 모두, 이미 있던 키워드는 지난 파일 이후 들어온 것만
-  const prevKw = new Set((prev?.keywords ?? []).map((k) => k.id));
+  const prevPast = new Set((prev?.past ?? []).map((p) => p.id));
+  const prevKw = new Set((prev?.keywords ?? []).filter((k) => !k.topic_id || !prevPast.has(k.topic_id)).map((k) => k.id));
   const newKw = kwIds.filter((id) => !prevKw.has(id));
   const oldKw = kwIds.filter((id) => prevKw.has(id));
   const cols = "keyword_id, title, publisher, url, published_at, first_seen_at";
@@ -189,6 +192,34 @@ export async function buildBundle(db: SupabaseClient, prev: Bundle | null): Prom
   const newsTime = (n: BNews) => n.published_at ?? "";
   const news = [...byKw.values()].flatMap((m) => [...m.values()].sort((a, b) => newsTime(b).localeCompare(newsTime(a))).slice(0, NEWS_PER_KEYWORD));
 
+  // 종합 순위에 올랐다가 모든 목록에서 내려간 이슈: 내용은 지난 파일 것을 그대로 쓴다 (사이트가 "지금은 순위에 없음" 페이지로 30일 보관)
+  const pastCut = new Date(Date.now() - PAST_HOURS * 3600e3).toISOString();
+  const leftAt = new Map((prev?.past ?? []).filter((p) => p.leftAt >= pastCut).map((p) => [p.id, p.leftAt]));
+  const wasPast = new Set((prev?.past ?? []).map((p) => p.id));
+  for (const t of prev?.topics ?? []) if (everRanked.has(t.id) && !wasPast.has(t.id)) leftAt.set(t.id, generatedAt);
+  for (const id of meta.keys()) leftAt.delete(id);
+  // 다른 이슈에 합쳐진 것(남은 검색어가 없는 것)은 보관하지 않는다
+  const alive = await inChunks([...leftAt.keys()], async (part) => must(await db.from("keywords").select("id, topic_id, is_sensitive").in("topic_id", part), "내려간 이슈 검색어"));
+  const aliveKw = new Map(alive.map((k) => [k.id as number, k as { topic_id: number; is_sensitive: boolean }]));
+  const pastKeywords = (prev?.keywords ?? []).flatMap((k) => {
+    const now = aliveKw.get(k.id);
+    return now && now.topic_id === k.topic_id && !kwSet.has(k.id) ? [{ ...k, is_sensitive: now.is_sensitive }] : [];
+  });
+  const pastIds = new Set(pastKeywords.filter((k) => !k.is_sensitive).map((k) => k.topic_id));
+  // 마지막으로 뜬 때: 지난 파일에서 이 이슈가 있던 목록의 시각 (topics.last_seen_at 은 매번 갱신되지 않는다). 이미 담겨 있던 것은 그때 정한 값
+  const prevSnapAt = new Map([...(prev?.snaps.previous ?? []), ...(prev?.snaps.latest ?? [])].map((s) => [s.id, s.collected_at]));
+  const topicOfKw = new Map(pastKeywords.map((k) => [k.id, k.topic_id!]));
+  const seenAt = new Map<number, string>();
+  for (const it of prev?.items ?? []) {
+    const topic = topicOfKw.get(it.keyword_id);
+    const at = prevSnapAt.get(it.snapshot_id);
+    if (topic && at && !wasPast.has(topic) && at > (seenAt.get(topic) ?? "")) seenAt.set(topic, at);
+  }
+  const pastTopics = (prev?.topics ?? []).filter((t) => leftAt.has(t.id) && pastIds.has(t.id)).map((t) => ({ ...t, last_seen_at: seenAt.get(t.id) ?? t.last_seen_at }));
+  const past = pastTopics.map((t) => ({ id: t.id, leftAt: leftAt.get(t.id)! }));
+  const pastKw = new Set(pastKeywords.filter((k) => pastIds.has(k.topic_id)).map((k) => k.id));
+  const pastNews = (prev?.news ?? []).filter((n) => pastKw.has(n.keyword_id));
+
   const [search, trend] = await Promise.all([alwaysOnHistoryOnce(db, "search"), alwaysOnHistoryOnce(db, "trend")]);
 
   return {
@@ -196,12 +227,13 @@ export async function buildBundle(db: SupabaseClient, prev: Bundle | null): Prom
     generatedAt,
     snaps: { latest: [...pairs.latest.values()], previous: [...pairs.previous.values()], previousOwn: [...pairs.previousOwn.values()] },
     items,
-    keywords,
-    topics,
+    keywords: [...keywords, ...pastKeywords.filter((k) => pastKw.has(k.id))],
+    topics: [...topics, ...pastTopics],
     global,
     history,
     alwaysOn: { search, trend },
-    news,
+    news: [...news, ...pastNews],
+    past,
     everRanked: [...everRanked],
     locsSince,
   };

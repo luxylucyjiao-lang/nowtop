@@ -418,9 +418,16 @@ export async function getAllSlugs(): Promise<string[]> {
     const t = r.keywords.topic_id ? ix.topic.get(r.keywords.topic_id) : undefined;
     out.add(t?.slug ?? ix.keyword.get(r.keyword_id)!.slug);
   }
-  for (const t of ix.b.topics) if (t.parent_id || ix.childrenOf.has(t.id)) out.add(t.slug); // 시리즈와 그 하위 항목 (서로 링크한다)
+  const past = new Set(await getPastSlugs());
+  for (const t of ix.b.topics) if ((t.parent_id || ix.childrenOf.has(t.id)) && !past.has(t.slug)) out.add(t.slug); // 시리즈와 그 하위 항목 (서로 링크한다)
   out.delete("");
   return [...out];
+}
+
+// 전 세계 순위에 올랐다가 방금 모든 목록에서 내려간 이슈 ("지금은 순위에 없음" 페이지로 30일 보관, scripts/site.mts)
+export async function getPastSlugs(): Promise<string[]> {
+  const ix = await loadBundle();
+  return (ix.b.past ?? []).map((p) => ix.topic.get(p.id)?.slug).filter((s): s is string => !!s);
 }
 
 // 겹쳐 보기: 지금 목록에서 이슈마다 뜬 나라(검색 출처만)와, 그 나라 안에서 뜬 출처(모두)
@@ -459,6 +466,8 @@ function usualKeys(ix: BundleIndex): Set<string> | null {
   return new Set(days.filter(([, d]) => d.length >= ALWAYS_DAYS).map(([k]) => k));
 }
 const ONLY_MAX = 5;
+// 잠시 숨김: 뜻이 넓은 검색어(gasoline, sms 등)에 관련 없는 뉴스로 붙은 AI 제목이 이 칸에서 두드러진다. 제목 문제를 고친 뒤 켠다
+const SHOW_ONLY: boolean = false;
 
 // 나라별 순위: 그 나라의 최근 목록들을 이슈 단위로 합산
 // source를 주면 그 포털 목록만 (TRENDING은 유튜브·유튜브 음악·애플 뮤직을 합친 트렌드 콘텐츠), 없으면 검색 출처만 합친 종합.
@@ -569,7 +578,7 @@ export const getCountryRanking = once(async (
     };
   });
   // 이 나라 목록에만 있는 것 (종합 화면만): AI가 이슈로 정리한 것 중 다른 나라 검색 목록에 없고, 늘 있는 것이 아닌 것
-  const usual = !source && !category ? usualKeys(ix) : null;
+  const usual = SHOW_ONLY && !source && !category ? usualKeys(ix) : null;
   const only: OnlyItem[] = [];
   if (usual)
     for (const g of sorted) {

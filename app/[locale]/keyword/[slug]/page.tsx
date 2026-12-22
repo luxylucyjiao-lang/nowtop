@@ -25,7 +25,7 @@ import { RegionTabs } from "@/components/RegionTabs";
 import { ShareBar } from "@/components/ShareBar";
 import { OriginalSearch, SearchLinks } from "@/components/SearchLinks";
 import { QUICK_COUNTRIES } from "@/components/RegionNav";
-import { getAllSlugs, getTopCountries, getTopicDetail } from "@/lib/data";
+import { getAllSlugs, getPastSlugs, getTopCountries, getTopicDetail } from "@/lib/data";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 
 type Props = PageProps<"/[locale]/keyword/[slug]">;
@@ -66,7 +66,8 @@ function decode(s: string) {
 
 // 지금 어느 목록에든 있는 이슈를 모두 만든다. 상위 이슈는 파일로, 나머지는 R2 묶음으로 올린다 (scripts/site.mts)
 export async function generateStaticParams() {
-  return (await getAllSlugs()).slice(0, Number(process.env.KEYWORD_MAX) || undefined).map((slug) => ({ slug }));
+  const now = (await getAllSlugs()).slice(0, Number(process.env.KEYWORD_MAX) || undefined);
+  return [...new Set([...now, ...(await getPastSlugs())])].map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

@@ -2,6 +2,7 @@
 //  - 최근 8일: 1시간 단위 기록을 모두 보관 (순위 변화·유지 시간 계산, D안의 "오늘 vs 지난 7일 평균" 비교용)
 //  - 8일 이후: 소스·지역마다 6시간 칸(0~5시, 6~11시 …)당 가장 이른 목록 1개만 남김 (날짜별 기록용)
 //  - 종합 순위도 같은 규칙. 수집 기록(collection_runs)은 30일 지나면 삭제
+//  - 뉴스 링크: 7일 지나면 삭제. 지금 목록에 있는 검색어의 것은 남긴다 (하루 약 2만 개씩 늘어 저장 공간의 큰 몫을 차지했다)
 //  - 유튜브: YouTube API 정책상 받은 데이터(영상 제목·조회수·링크 등)는 30일까지만 보관할 수 있다.
 //    30일 지난 유튜브 목록은 순위 숫자만 남기고 그 내용을 지운다 (이슈 이름·설명은 우리가 쓴 글이라 남는다)
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -10,6 +11,7 @@ import { YOUTUBE_SOURCES } from "../config/sources";
 const KEEP_ALL_DAYS = 8;
 const RUN_LOG_DAYS = 30;
 const YOUTUBE_DAYS = 30;
+const NEWS_DAYS = 7;
 const PAGE = 1000;
 
 const bucket = (iso: string) => Math.floor(new Date(iso).getTime() / (6 * 3600e3));
@@ -78,6 +80,22 @@ export async function cleanupOldData(
 
   const yt = await expireYoutubeData(db);
   return { snapshots: dropSnaps.length, rankings: dropTimes.length, runs: count ?? 0, youtubeItems: yt.items, youtubeKeywords: yt.keywords };
+}
+
+// 오래된 뉴스 링크 지우기. keep: 지금 목록에 있는 검색어 (화면과 AI 설명이 이 뉴스를 쓴다)
+export async function cleanupNews(db: SupabaseClient, keep: Set<number>): Promise<number> {
+  if (keep.size < 500) return 0; // 목록을 제대로 읽지 못한 것이면 아무것도 지우지 않는다
+  const cutoff = new Date(Date.now() - NEWS_DAYS * 86400e3).toISOString();
+  const drop: number[] = [];
+  for (let last = 0; ; ) {
+    const { data, error } = await db.from("news_links").select("id, keyword_id").lt("first_seen_at", cutoff).gt("id", last).order("id").limit(PAGE);
+    if (error) throw new Error(`뉴스 조회 실패: ${error.message}`);
+    for (const n of data ?? []) if (!keep.has(n.keyword_id)) drop.push(n.id);
+    if (!data || data.length < PAGE) break;
+    last = data[data.length - 1].id;
+  }
+  await deleteIds(db, "news_links", "id", drop);
+  return drop.length;
 }
 
 // 30일 지난 유튜브 데이터 지우기

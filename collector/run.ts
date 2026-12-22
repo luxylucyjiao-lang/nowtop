@@ -6,6 +6,7 @@
 //   npx tsx collector/run.ts --no-ai               AI 정리 건너뜀
 // 소스끼리는 동시에, 한 소스 안의 지역은 순서대로(간격 두고) 수집한다.
 // 소스·지역 하나가 실패해도 나머지는 계속 저장된다.
+import { appendFileSync } from "node:fs";
 import { config } from "dotenv";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SOURCES, type SourceId } from "../config/sources";
@@ -13,16 +14,15 @@ import { sleep } from "./lib/http";
 import { joinCjkSpaces, toSlug } from "./normalize";
 import { mergeSameNameTopics, mergeSimilarTopics } from "./ai/merge";
 import { detachStrayKeywords } from "./ai/verify";
-import { cleanupOldData } from "./cleanup";
+import { cleanupNews, cleanupOldData } from "./cleanup";
 import { fillTaglines } from "./ai/tagline";
 import { translateTopics } from "./ai/translate";
 import { processPendingKeywords } from "./ai/process";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
-import { pingIndexNow } from "./indexnow";
 import { computeGlobalRanking, enableItemMemo } from "./ranking";
 import { buildBundle, previousBundle, seedFromBundle, uploadBundle } from "./bundle";
-import { adminClient, finishRun, lastOkRunAt, saveList, startRun, type RankedItem } from "./store";
+import { adminClient, finishRun, lastOkRunAt, saveList, startRun, usageReport, type RankedItem } from "./store";
 import { baidu } from "./sources/baidu";
 import { googleTrends } from "./sources/googleTrends";
 import type { CollectedItem, SourceModule } from "./sources/types";
@@ -279,67 +279,35 @@ async function main() {
     }
   }
 
-  // 화면용 데이터 파일을 R2에 올린다 (사이트는 데이터베이스 대신 이것을 읽는다, lib/bundle.ts). 새로 고침 신호보다 먼저
+  // 화면용 데이터 파일을 R2에 올린다 (사이트는 데이터베이스 대신 이것을 읽는다, lib/bundle.ts). 이어서 GitHub Actions가 이 파일로 사이트를 만든다
   if (db && !DRY) {
+    let keepNews: Set<number> | null = null;
     try {
       const t = Date.now();
-      const up = await uploadBundle(await buildBundle(db, prevBundle));
+      const b = await buildBundle(db, prevBundle);
+      const up = await uploadBundle(b);
+      // GitHub Actions의 다음 단계(사이트 만들기)에 새 데이터가 있다고 알린다 (.github/workflows/collect.yml)
+      if (up && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "bundle=1\n");
+      keepNews = new Set(b.keywords.map((k) => k.id));
+      if (b.past?.length) console.log(`순위에서 내려간 이슈: ${b.past.length}개`);
       console.log(up ? `데이터 파일 올림: ${(up.bytes / 1024).toFixed(0)}KB (${((Date.now() - t) / 1000).toFixed(0)}초)` : "데이터 파일: R2 열쇠가 없어 건너뜀");
     } catch (e) {
       console.log(`데이터 파일 실패: ${e instanceof Error ? e.message : e}`);
     }
+    // 7일 지난 뉴스 링크 지우기 (지금 목록에 있는 검색어의 것은 남긴다). 6시간마다 한 번이면 충분하다
+    if (keepNews && !AI_ONLY && new Date().getUTCHours() % 6 === 0) {
+      try {
+        console.log(`오래된 뉴스 링크 정리: ${await cleanupNews(db, keepNews)}개`);
+      } catch (e) {
+        console.log(`뉴스 링크 정리 실패: ${e instanceof Error ? e.message : e}`);
+      }
+    }
   }
 
-  // 사이트의 모든 순위 화면을 한꺼번에 새 정보로 (주소·비밀값이 없으면 건너뜀)
-  if (db) await notifySite(db);
+  if (db) console.log(usageReport());
 
   // 전부 실패했을 때만 오류 종료 (GitHub Actions에서 알림)
   if (results.length && results.every((r) => r.status === "failed")) process.exitCode = 1;
-}
-
-async function notifySite(db: ReturnType<typeof adminClient>) {
-  const site = process.env.SITE_URL?.replace(/\/$/, "");
-  const secret = process.env.REVALIDATE_SECRET;
-  if (!site || !secret || site.includes("localhost")) return;
-  try {
-    const res = await fetch(`${site}/api/revalidate`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${secret}` },
-      signal: AbortSignal.timeout(20_000),
-    });
-    console.log(res.ok ? "사이트 화면 새로 고침 완료" : `사이트 새로 고침 실패: ${res.status}`);
-    if (res.ok) await warmPages(site);
-    // 바뀐 주소를 Bing·네이버 등에 알린다 (실패해도 상관없다)
-    if (res.ok)
-      await pingIndexNow(db, site)
-        .then((n) => console.log(`IndexNow: 주소 ${n}개 알림`))
-        .catch((e) => console.log(`IndexNow 실패: ${e instanceof Error ? e.message : e}`));
-  } catch (e) {
-    console.log(`사이트 새로 고침 실패: ${e instanceof Error ? e.message : e}`);
-  }
-}
-
-// 새로 고침 표시 후, 가장 많이 보는 화면만 한 번씩 열어 미리 새로 만들어 둔다
-// (방문자가 직전 화면을 보게 되는 일을 줄인다). 실패해도 상관없다.
-// Vercel 무료 사용량(페이지 저장 횟수)을 아끼려고 4개만 연다 (예전 171개)
-async function warmPages(site: string) {
-  const paths = ["en", "ko"].flatMap((l) => [`/${l}`, `/${l}/trending`]);
-  let ok = 0;
-  const queue = [...paths];
-  await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      for (let p = queue.shift(); p; p = queue.shift()) {
-        try {
-          const r = await fetch(site + p, { signal: AbortSignal.timeout(30_000) });
-          await r.arrayBuffer();
-          if (r.ok) ok++;
-        } catch {
-          /* 다음 방문 때 새로 만들어진다 */
-        }
-      }
-    }),
-  );
-  console.log(`주요 화면 미리 열기: ${ok}/${paths.length}`);
 }
 
 main().catch((e) => {

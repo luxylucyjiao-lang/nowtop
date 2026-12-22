@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CategoryChips, Chips, findCategory } from "@/components/Chips";
 import { TRENDING, getRegion, portalsFor, type Portal } from "@/config/countries";
 import { LIMITS } from "@/config/limits";
@@ -7,6 +8,7 @@ import { RegionNav } from "@/components/RegionNav";
 import { getCountryRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
 import { DICT, formatDay, formatTime, type Locale } from "@/lib/i18n";
+import { OVERLAP } from "@/lib/overlapText";
 import { countryPath } from "@/lib/paths";
 import { TREND, portalName } from "@/lib/trendText";
 
@@ -67,6 +69,22 @@ export async function CountryView({
         variant={twoRows ? "text" : "tabs"}
         only={data.categories}
       />
+      {data.only.length > 0 && (
+        <section className="border-b border-line px-5 pt-5 pb-4">
+          <h2 className="text-[13px] font-semibold">{OVERLAP[locale].onlyTitle(c.name[locale])}</h2>
+          <p className="mt-0.5 text-xs text-faint">{OVERLAP[locale].onlyNote}</p>
+          <ul className="mt-2">
+            {data.only.map((it) => (
+              <li key={it.slug} className="py-1 text-[15px] leading-snug">
+                <Link href={`/${locale}/keyword/${encodeURIComponent(it.slug)}`} className="font-medium hover:underline hover:underline-offset-4">
+                  {it.title}
+                </Link>
+                {it.tagline && <span className="ml-2 text-[13px] text-muted">{it.tagline}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {data.items.length ? (
         <RankList items={data.items} locale={locale} firstScreen={LIMITS.country} summaries={3} mode="country" />
       ) : (

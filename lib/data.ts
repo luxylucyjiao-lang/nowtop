@@ -1,7 +1,7 @@
 // 화면용 데이터 읽기 (공개 읽기 전용 키 사용). 결과는 캐시해 두고, 수집 후 "rankings" 태그로 새로 고친다.
 import { createClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag } from "next/cache";
-import { alwaysOnFrom, foreignOf, foreignRows, rowId, rowsOfKind, sortWorld, worldAggregate, rollUpSeries, type LatestItem, type SeriesInfo, type Snap, type WorldAgg } from "@/collector/ranking";
+import { ALWAYS_DAYS, alwaysOnFrom, foreignOf, foreignRows, rowId, rowsOfKind, sortWorld, worldAggregate, rollUpSeries, type LatestItem, type SeriesInfo, type Snap, type WorldAgg } from "@/collector/ranking";
 import { loadBundle, rowsFor, seriesFrom, type BundleIndex } from "@/lib/bundle";
 import { TRENDING, continentOf, type Continent, type Portal } from "@/config/countries";
 import { SOURCE_IDS, SOURCES, isSearch, isTrend, isYoutube, type SourceId } from "@/config/sources";
@@ -115,7 +115,10 @@ export type RankItem = {
   since?: string; // 이번에 순위에 들어온 시각 (계속 머문 시작점)
   top?: TopAppearance; // 가장 점수를 많이 준 목록 (예: 미국 구글 트렌드 1위)
   foreign?: boolean; // 나라 구글 트렌드 탭: 국내 거주 외국인 검색으로 보임
+  together?: SourceId[]; // 나라 페이지: 그 나라에서 함께 뜬 출처 (두 곳 이상일 때만. 트렌드 출처는 표시만 하고 점수에는 넣지 않는다)
+  elsewhere?: { top: string[]; n: number }; // 나라 페이지: 검색 목록에 같은 이슈가 있는 다른 나라 (대표 2곳, 전체 수)
 };
+export type OnlyItem = { slug: string; title: string; tagline: string | null };
 
 // traffic: 구글 트렌드의 대략적인 검색 수 ("1000+"). 구글은 순위를 매기지 않아서 순위 대신 이것을 보여 준다
 // "20K+" → 20000, "2000+" → 2000 (가장 많이 검색된 곳을 고를 때)
@@ -240,10 +243,8 @@ function withHistory(key: string, rank: number, h: Awaited<ReturnType<typeof ran
 // 세계·카테고리 목록의 원래 검색어: 제목과 다르고, 긴 영상 제목이 아닐 때만 (짧은 검색어·곡명 등)
 const ORIGINAL_MAX = 40;
 // 대소문자·띄어쓰기·문장부호만 다르면 같은 말로 본다 ("Avengers Doomsday" = "Avengers: Doomsday")
-const sameWords = (a: string, b: string) => {
-  const n = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
-  return n(a) === n(b);
-};
+const plain = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+const sameWords = (a: string, b: string) => plain(a) === plain(b);
 function originalTerm(text: string | undefined, title: string) {
   if (!text) return undefined;
   const t = text.replace(/_/g, " ").trim();
@@ -450,6 +451,43 @@ export async function getTopSlugs(limit: number): Promise<string[]> {
   return [...new Set(slugs.filter(Boolean))];
 }
 
+// 겹쳐 보기: 지금 목록에서 이슈마다 뜬 나라(검색 출처만)와, 그 나라 안에서 뜬 출처(모두)
+// AI가 아직 묶지 않은 검색어도 글자가 같으면 같은 이슈로 본다 (다른 나라에 있는 것을 "없다"고 하지 않게)
+function overlapOf(ix: BundleIndex, snaps: Map<number, Snap>, code: string, foreign: Set<string>) {
+  const scopes = new Map<string, Set<string>>(); // 이슈 키 또는 글자(x…) → 나라들
+  const texts = new Map<string, Set<string>>(); // 이슈 키 → 글자들
+  const here = new Map<string, Set<SourceId>>(); // 이슈 키 → 이 나라의 출처들
+  const put = <V,>(m: Map<string, Set<V>>, k: string, v: V) => (m.get(k) ?? m.set(k, new Set()).get(k)!).add(v);
+  for (const r of rowsFor(ix, snaps)) {
+    if (!r.keywords || r.keywords.is_sensitive || foreign.has(rowId(r))) continue;
+    const s = snaps.get(r.snapshot_id)!;
+    const key = r.keywords.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`;
+    if (s.scope === code) put(here, key, s.source_id);
+    if (!isSearch(s.source_id)) continue;
+    const text = plain(r.keywords.text);
+    put(scopes, key, s.scope);
+    if (!text) continue;
+    put(scopes, `x${text}`, s.scope);
+    put(texts, key, text);
+  }
+  return {
+    sources: (key: string) => SOURCE_IDS.filter((id) => here.get(key)?.has(id)),
+    others: (key: string) => {
+      const all = new Set(scopes.get(key));
+      for (const t of texts.get(key) ?? []) for (const s of scopes.get(`x${t}`) ?? []) all.add(s);
+      all.delete(code);
+      return [...all].sort((a, b) => marketRank(a) - marketRank(b) || a.localeCompare(b));
+    },
+  };
+}
+// 지난 7일 중 5일 이상 있던 이슈 (운세·방송사 이름처럼 늘 있는 것). 기록이 5일 치가 안 되면 가려낼 수 없으므로 null
+function usualKeys(ix: BundleIndex): Set<string> | null {
+  const days = ix.b.alwaysOn?.search.days ?? [];
+  if (new Set(days.flatMap(([, d]) => d)).size < ALWAYS_DAYS) return null;
+  return new Set(days.filter(([, d]) => d.length >= ALWAYS_DAYS).map(([k]) => k));
+}
+const ONLY_MAX = 5;
+
 // 나라별 순위: 그 나라의 최근 목록들을 이슈 단위로 합산
 // source를 주면 그 포털 목록만 (TRENDING은 유튜브·유튜브 음악·애플 뮤직을 합친 트렌드 콘텐츠), 없으면 검색 출처만 합친 종합.
 // category를 주면 그 카테고리 이슈만 사용한다
@@ -474,7 +512,7 @@ export async function getCountryRanking(
   const pick = (m: Map<number, Snap>) =>
     new Map([...m].filter(([, s]) => s.scope === code && inSource(s.source_id)));
   const snaps = new Map(all.filter(([, s]) => inSource(s.source_id)));
-  if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available, categories: [] as string[] };
+  if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available, categories: [] as string[], only: [] as OnlyItem[] };
 
   // chart: 애플 뮤직 차트에 나온 그 나라 공식 표기 (곡명 — 아티스트)
   type G = { key: string; score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId>; chart?: string; foreign: boolean };
@@ -534,9 +572,12 @@ export async function getCountryRanking(
     ? new Map((category ? prevSorted.filter((g) => catOf(g) === category) : prevSorted).map((g, i) => [g.key, i + 1]))
     : null;
 
+  const overlap = overlapOf(ix, sets.snaps, code, foreign);
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
     const loc = localize(t, locale);
+    const together = g.foreign ? [] : overlap.sources(g.key);
+    const others = g.foreign || source === TRENDING ? [] : overlap.others(g.key);
     // 곡은 그 나라 차트의 공식 표기 그대로 (번역하지 않는다)
     const title = g.chart || loc.title || g.keyword.text;
     return {
@@ -553,10 +594,23 @@ export async function getCountryRanking(
       original: g.chart || sameWords(g.keyword.text, title) ? undefined : g.keyword.text,
       change: rankChange(g.key, i + 1, prevRank),
       foreign: g.foreign || undefined,
+      together: together.length >= 2 ? together : undefined,
+      elsewhere: others.length ? { top: others.slice(0, 2), n: others.length } : undefined,
     };
   });
+  // 이 나라 목록에만 있는 것 (종합 화면만): AI가 이슈로 정리한 것 중 다른 나라 검색 목록에 없고, 늘 있는 것이 아닌 것
+  const usual = !source && !category ? usualKeys(ix) : null;
+  const only: OnlyItem[] = [];
+  if (usual)
+    for (const g of sorted) {
+      if (only.length >= ONLY_MAX) break;
+      const t = g.topicId ? ix.topic.get(g.topicId) : undefined;
+      if (!t || usual.has(g.key) || overlap.others(g.key).length) continue;
+      const loc = localize(t, locale);
+      only.push({ slug: t.slug, title: loc.title || g.keyword.text, tagline: loc.tagline });
+    }
   const collectedAt = [...snaps.values()].map((s) => s.collected_at).sort().at(-1) ?? null;
-  return { collectedAt, items, available, categories };
+  return { collectedAt, items, available, categories, only };
 }
 
 // traffic: 구글 트렌드의 대략적인 검색 수, foreign: 국내 거주 외국인 검색으로 보임 (그 나라 수에는 세지 않는다)

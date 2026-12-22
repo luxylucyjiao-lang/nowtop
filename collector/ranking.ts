@@ -227,7 +227,7 @@ export function worldAggregate(
 // 날마다 0~6시(UTC)의 첫 목록 하나씩을 표본으로 본다 (위키백과는 날짜 기준이라 그날 목록).
 // 기록이 5일 이상 쌓여야 작동한다 (그 전에는 아무것도 낮추지 않음)
 const ALWAYS_LOOKBACK_DAYS = 7;
-const ALWAYS_DAYS = 5;
+export const ALWAYS_DAYS = 5;
 export const ALWAYS_FACTOR = 0.3;
 const RISING_RATIO = 2;
 // 지난 7일 표본 기록 (이슈 → 있던 날들, 있던 목록 수). 하루 동안 바뀌지 않으므로

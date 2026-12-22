@@ -72,6 +72,7 @@ async function evidenceFor(db: SupabaseClient, topicIds: number[]) {
       .from("news_links")
       .select("keyword_id, title")
       .in("keyword_id", kwIds.slice(i, i + 200))
+      .gte("first_seen_at", new Date(Date.now() - 3 * 86400e3).toISOString()) // 예전에 떴을 때의 뉴스는 지금의 이유가 아니다
       .order("published_at", { ascending: false })
       .limit(400);
     for (const n of news ?? []) {

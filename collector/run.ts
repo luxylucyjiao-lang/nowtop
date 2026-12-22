@@ -18,6 +18,7 @@ import { cleanupNews, cleanupOldData } from "./cleanup";
 import { fillTaglines } from "./ai/tagline";
 import { translateTopics } from "./ai/translate";
 import { processPendingKeywords } from "./ai/process";
+import { recheckOldTopics, type Recheck } from "./ai/recheck";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
 import { computeGlobalRanking, enableItemMemo } from "./ranking";
@@ -183,6 +184,18 @@ async function main() {
     }
   }
 
+  // 옛 제목이 지금 상황과 안 맞는 검색어를 먼저 다시 정리한다 (잘못된 제목이 새 검색어보다 급하다)
+  let rechecked: Recheck[] = prevBundle?.rechecked ?? [];
+  if (db && !NO_AI && prevBundle) {
+    try {
+      const r = await recheckOldTopics(db, rechecked);
+      rechecked = r.log;
+      if (r.detached || r.returned) console.log(`옛 제목 다시 확인: 나라가 어긋난 것 ${r.detached}개, 돌아온 것 ${r.returned}개 → 다시 정리 ${r.done}개`);
+    } catch (e) {
+      console.log(`옛 제목 다시 확인 실패: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
   // AI 정리 (새 키워드 → 이슈 묶음·카테고리·번역·설명). 실패해도 순위 계산은 계속한다.
   if (db && !NO_AI) {
     try {
@@ -284,7 +297,7 @@ async function main() {
     let keepNews: Set<number> | null = null;
     try {
       const t = Date.now();
-      const b = await buildBundle(db, prevBundle);
+      const b = { ...(await buildBundle(db, prevBundle)), rechecked };
       const up = await uploadBundle(b);
       // GitHub Actions의 다음 단계(사이트 만들기)에 새 데이터가 있다고 알린다 (.github/workflows/collect.yml)
       if (up && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "bundle=1\n");

@@ -10,7 +10,7 @@ import { YOUTUBE_SOURCES } from "../config/sources";
 
 const KEEP_ALL_DAYS = 8;
 const RUN_LOG_DAYS = 30;
-const YOUTUBE_DAYS = 30;
+const YOUTUBE_DAYS = 22; // 데이터베이스 백업을 7일 보관하므로, 백업까지 합쳐 30일을 넘지 않게
 const NEWS_DAYS = 7;
 const PAGE = 1000;
 
@@ -158,11 +158,6 @@ export async function expireYoutubeData(db: SupabaseClient): Promise<{ items: nu
     const { error } = await db.from("keywords").update({ text: "", slug: `expired-yt-${id}` }).eq("id", id);
     if (error) throw new Error(`유튜브 검색어 정리 실패: ${error.message}`);
     keywords++;
-  }
-  // 영상 제목을 옮긴 검색어 번역도 지운다 (이슈 이름·설명은 topic_localizations에 따로 있음)
-  for (let i = 0; i < expired.length; i += 200) {
-    const { error } = await db.from("keyword_localizations").delete().in("keyword_id", expired.slice(i, i + 200));
-    if (error) throw new Error(`유튜브 검색어 번역 정리 실패: ${error.message}`);
   }
   return { items, keywords };
 }

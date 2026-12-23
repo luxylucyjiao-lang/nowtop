@@ -232,7 +232,7 @@ export const ALWAYS_FACTOR = 0.3;
 const RISING_RATIO = 2;
 // 지난 7일 표본 기록 (이슈 → 있던 날들, 있던 목록 수). 하루 동안 바뀌지 않으므로
 // 수집기는 하루에 한 번만 읽어 데이터 파일(lib/bundle.ts)에 넣어 두고 다시 쓴다 (Supabase 전송량 절약)
-export type AlwaysStats = { day: string; days: [string, number[]][]; lists: [string, number][] };
+export type AlwaysStats = { day: string; days: [string, number[]][]; lists: [string, number][]; sampled?: number[] }; // sampled: 표본이 있던 날 (며칠 전)
 const keyOf = (keyword: number, topic: number | null | undefined) => (topic ? `t${topic}` : `k${keyword}`);
 export async function alwaysOnHistory(db: SupabaseClient, kind: "search" | "trend"): Promise<AlwaysStats> {
   const today = new Date();
@@ -280,7 +280,27 @@ export async function alwaysOnHistory(db: SupabaseClient, kind: "search" | "tren
       if (!data || data.length < PAGE) break;
     }
   }
-  return { day: today.toISOString().slice(0, 10), days: [...days].map(([k, ds]) => [k, [...ds]]), lists: [...lists] };
+  return { day: today.toISOString().slice(0, 10), days: [...days].map(([k, ds]) => [k, [...ds]]), lists: [...lists], sampled: [...new Set(snapDay.values())] };
+}
+
+// 데이터베이스에 표본이 없는 날(데이터베이스를 새로 옮긴 직후)은 지난 데이터 파일의 기록을 날짜만 밀어서 채운다
+export function fillAlways(now: AlwaysStats, old: AlwaysStats): AlwaysStats {
+  const shift = Math.round((Date.parse(now.day) - Date.parse(old.day)) / 86400e3);
+  const have = new Set(now.sampled ?? []);
+  const usable = (d: number) => d + shift <= ALWAYS_LOOKBACK_DAYS && !have.has(d + shift);
+  if (shift < 1 || shift >= ALWAYS_LOOKBACK_DAYS) return now;
+  const days = new Map(now.days.map(([k, d]) => [k, [...d]]));
+  const lists = new Map(now.lists);
+  const oldLists = new Map(old.lists);
+  const sampled = new Set(have);
+  for (const [k, ds] of old.days) {
+    const add = ds.filter(usable).map((d) => d + shift);
+    if (!add.length) continue;
+    days.set(k, [...(days.get(k) ?? []), ...add]);
+    lists.set(k, (lists.get(k) ?? 0) + ((oldLists.get(k) ?? ds.length) * add.length) / ds.length);
+    for (const d of add) sampled.add(d);
+  }
+  return { day: now.day, days: [...days], lists: [...lists], sampled: [...sampled] };
 }
 
 // 지난 7일 기록 + 지금 목록 → 늘 있는 항목의 감점 비율 (계산만, 데이터베이스를 읽지 않는다)
@@ -304,13 +324,16 @@ export function alwaysOnFrom(stats: AlwaysStats, rows: LatestItem[], snaps: Map<
 
 // 같은 수집 안에서는 7일 기록을 한 번만 읽는다 (종류별). 오늘 만든 지난 데이터 파일의 기록이 있으면 그것을 쓴다
 const historyMemo = new Map<string, Promise<AlwaysStats>>();
+const olderStats = new Map<string, AlwaysStats>();
 export function seedAlwaysOn(kind: "search" | "trend", stats: AlwaysStats) {
+  olderStats.set(kind, stats);
   if (stats.day === new Date().toISOString().slice(0, 10) && !historyMemo.has(kind)) historyMemo.set(kind, Promise.resolve(stats));
 }
 export function alwaysOnHistoryOnce(db: SupabaseClient, kind: "search" | "trend"): Promise<AlwaysStats> {
   const hit = historyMemo.get(kind);
   if (hit) return hit;
-  const p = alwaysOnHistory(db, kind);
+  const old = olderStats.get(kind);
+  const p = alwaysOnHistory(db, kind).then((s) => (old ? fillAlways(s, old) : s));
   historyMemo.set(kind, p);
   p.catch(() => historyMemo.delete(kind));
   return p;

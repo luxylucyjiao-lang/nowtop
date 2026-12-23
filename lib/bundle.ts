@@ -6,7 +6,7 @@ import type { AlwaysStats, LatestItem, SeriesInfo, Snap } from "../collector/ran
 import { SOURCES } from "../config/sources";
 
 export const BUNDLE_VERSION = 1;
-export const BUNDLE_KEY = "bundle-v1.json";
+export const BUNDLE_KEY = process.env.BUNDLE_KEY?.trim() || "bundle-v1.json"; // 시험 실행은 다른 이름을 쓴다
 // 공개 주소 (R2 nowtop-data 버킷의 공개 개발 URL). 담긴 것은 모두 사이트에 공개되는 정보뿐이다
 export const BUNDLE_BASE = process.env.BUNDLE_BASE_URL?.trim() || "https://pub-bf6767060515407d9d7ce445bb01b6a3.r2.dev";
 

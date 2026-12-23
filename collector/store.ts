@@ -16,8 +16,17 @@ export type RankedItem = {
 
 // 데이터베이스 사용량 재기 (무료 한도: 전송량 월 5GB). 압축을 푼 크기라 실제 청구되는 양보다 크게 나온다
 const usage = { requests: 0, bytes: 0, by: new Map<string, { n: number; bytes: number }>() };
+// 이 컴퓨터에서 켠 데이터베이스(collector/dbfile.ts)는 주소 앞부분이 없고 열쇠도 받지 않는다
+export const dbFetch: typeof fetch = (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  if (!url.startsWith("http://127.0.0.1:")) return fetch(input, init);
+  const headers = new Headers(init?.headers);
+  headers.delete("authorization");
+  headers.delete("apikey");
+  return fetch(url.replace("/rest/v1/", "/"), { ...init, headers });
+};
 const metered: typeof fetch = async (input, init) => {
-  const res = await fetch(input, init);
+  const res = await dbFetch(input, init);
   const size = (await res.clone().arrayBuffer()).byteLength;
   const table = new URL(input instanceof Request ? input.url : String(input)).pathname.split("/").pop() ?? "";
   const t = usage.by.get(table) ?? { n: 0, bytes: 0 };

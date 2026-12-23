@@ -22,9 +22,11 @@ import { aiReport } from "./ai/providers";
 import { recheckOldTopics, type Recheck } from "./ai/recheck";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
+import type { Bundle } from "../lib/bundle";
 import { computeGlobalRanking, enableItemMemo } from "./ranking";
 import { buildBundle, previousBundle, seedFromBundle, uploadBundle } from "./bundle";
-import { adminClient, finishRun, lastOkRunAt, saveList, startRun, usageReport, type RankedItem } from "./store";
+import { saveDatabase, usesDbFile } from "./dbfile";
+import { adminClient, dbFetch, finishRun, lastOkRunAt, saveList, startRun, usageReport, type RankedItem } from "./store";
 import { baidu } from "./sources/baidu";
 import { googleTrends } from "./sources/googleTrends";
 import type { CollectedItem, SourceModule } from "./sources/types";
@@ -133,7 +135,7 @@ async function databaseReachable(): Promise<boolean> {
   if (!url || !key) return true; // 설정 오류는 아래에서 원래대로 알린다
   for (let i = 0; i < 2; i++) {
     try {
-      const res = await fetch(`${url}/rest/v1/collection_runs?select=id&limit=1`, {
+      const res = await dbFetch(`${url}/rest/v1/collection_runs?select=id&limit=1`, {
         headers: { apikey: key, authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(25_000),
       });
@@ -152,6 +154,16 @@ async function main() {
     return;
   }
   const db = DRY ? null : adminClient();
+  // 지난 데이터 파일. 데이터베이스에 없는 목록이 들어 있으면(데이터베이스를 앞선 백업으로 되돌린 경우) 번호가 겹치므로 쓰지 않는다
+  let prevBundle = db ? await previousBundle() : null;
+  if (db && prevBundle) {
+    const { data, error } = await db.from("snapshots").select("id").order("id", { ascending: false }).limit(1);
+    if (error) throw new Error(`목록 번호 확인 실패: ${error.message}`);
+    if (Math.max(...prevBundle.snaps.latest.map((s) => s.id)) > (data[0]?.id ?? 0)) {
+      console.log("지난 데이터 파일이 데이터베이스보다 새것이라 쓰지 않음");
+      prevBundle = null;
+    }
+  }
   const mods = AI_ONLY ? [] : MODULES.filter((m) => SOURCES[m.id].enabled && (!ONLY || ONLY.includes(m.id)));
 
   const settled = await Promise.allSettled(mods.map((m) => runSource(db, m)));
@@ -164,7 +176,6 @@ async function main() {
   // 수집이 끝났으니 이번 실행 동안 목록·항목은 한 번만 읽어 같이 쓴다 (Supabase 전송량 절약, collector/ranking.ts)
   enableItemMemo();
   // 지난 데이터 파일에 이미 있는 목록 항목·7일 기록은 다시 읽지 않는다 (collector/bundle.ts)
-  const prevBundle = db && !DRY ? await previousBundle() : null;
   if (prevBundle) seedFromBundle(prevBundle);
 
   console.log("\n=== 수집 결과 ===");
@@ -295,25 +306,36 @@ async function main() {
 
   // 화면용 데이터 파일을 R2에 올린다 (사이트는 데이터베이스 대신 이것을 읽는다, lib/bundle.ts). 이어서 GitHub Actions가 이 파일로 사이트를 만든다
   if (db && !DRY) {
-    let keepNews: Set<number> | null = null;
+    let bundle: Bundle | null = null;
     try {
-      const t = Date.now();
-      const b = { ...(await buildBundle(db, prevBundle)), rechecked };
-      const up = await uploadBundle(b);
-      // GitHub Actions의 다음 단계(사이트 만들기)에 새 데이터가 있다고 알린다 (.github/workflows/collect.yml)
-      if (up && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "bundle=1\n");
-      keepNews = new Set(b.keywords.map((k) => k.id));
-      if (b.past?.length) console.log(`순위에서 내려간 이슈: ${b.past.length}개`);
-      console.log(up ? `데이터 파일 올림: ${(up.bytes / 1024).toFixed(0)}KB (${((Date.now() - t) / 1000).toFixed(0)}초)` : "데이터 파일: R2 열쇠가 없어 건너뜀");
+      bundle = { ...(await buildBundle(db, prevBundle)), rechecked };
     } catch (e) {
-      console.log(`데이터 파일 실패: ${e instanceof Error ? e.message : e}`);
+      console.log(`데이터 파일 만들기 실패: ${e instanceof Error ? e.message : e}`);
     }
     // 7일 지난 뉴스 링크 지우기 (지금 목록에 있는 검색어의 것은 남긴다). 6시간마다 한 번이면 충분하다
-    if (keepNews && !AI_ONLY && new Date().getUTCHours() % 6 === 0) {
+    if (bundle && !AI_ONLY && new Date().getUTCHours() % 6 === 0) {
       try {
-        console.log(`오래된 뉴스 링크 정리: ${await cleanupNews(db, keepNews)}개`);
+        console.log(`오래된 뉴스 링크 정리: ${await cleanupNews(db, new Set(bundle.keywords.map((k) => k.id)))}개`);
       } catch (e) {
         console.log(`뉴스 링크 정리 실패: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+    // 데이터베이스를 먼저 저장하고, 성공했을 때만 데이터 파일을 올린다
+    // (반대로 하면 사이트에는 있는데 데이터베이스에는 없는 목록이 생기고, 다음 수집에서 번호가 겹친다)
+    if (usesDbFile()) {
+      if (results.length && results.every((r) => r.status === "failed")) throw new Error("모든 수집이 실패해 데이터베이스를 저장하지 않음");
+      console.log(`::notice title=데이터베이스 저장::${await saveDatabase()}`);
+    }
+    if (bundle) {
+      try {
+        const t = Date.now();
+        const up = await uploadBundle(bundle);
+        // GitHub Actions의 다음 단계(사이트 만들기)에 새 데이터가 있다고 알린다 (.github/workflows/collect.yml)
+        if (up && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "bundle=1\n");
+        if (bundle.past?.length) console.log(`순위에서 내려간 이슈: ${bundle.past.length}개`);
+        console.log(up ? `데이터 파일 올림: ${(up.bytes / 1024).toFixed(0)}KB (${((Date.now() - t) / 1000).toFixed(0)}초)` : "데이터 파일: R2 열쇠가 없어 건너뜀");
+      } catch (e) {
+        console.log(`데이터 파일 올리기 실패: ${e instanceof Error ? e.message : e}`);
       }
     }
   }

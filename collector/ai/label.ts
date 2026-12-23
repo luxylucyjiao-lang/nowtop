@@ -25,9 +25,10 @@ Verdict for each item:
 - "narrow": the term is a broad everyday word (death, Christmas, arrest, prosecutor, smartphone, a country name) and the label is one particular person, product, company or news story picked from a headline.
 - "wrong": the label is a different person, team, place, thing or country than the term.
 When the term is broad but the label is an event of that very kind in that country (earthquake -> the earthquake there today), it is "ok".
+When the term is a team and the label is a match of that very team, it is "ok".
 For "narrow" and "wrong", also give:
-- "name": the correct plain English name of what the term itself means, always translated into English (a person's own name, "Christmas", "Death", "Smartphones"). Never add anything taken from a headline. For everyday searches that every country makes separately (weather, fuel prices, lottery results, exchange rates, taxes, pensions, horoscopes), add the country where it trends: "Weather (Ireland)".
-- "ko": the same name in Korean, as Korean media write it.
+- "name": the correct plain English name of what the term itself means, always translated into English (a person's own name, "Christmas", "Death", "Smartphones"). Never add anything taken from a headline. For everyday searches that every country makes separately (weather, fuel prices, lottery results, exchange rates, taxes, pensions, horoscopes), add the country where it trends: "Weather (Ireland)". Never add a country to other words or holidays ("Christmas").
+- "ko": the same name in Korean, as Korean media write it, with the country too if "name" has one: "날씨 (아일랜드)".
 - "broad": true if the term is a general word, false if it names one particular person, organization, product, place or event.
 - "category": one of ${CATEGORY_SLUGS.join(", ")}.
 Judge every item on its own. Return JSON {"items":[{"id":1,"verdict":"ok"},{"id":2,"verdict":"narrow","name":"...","ko":"...","broad":true,"category":"..."}]} with every input id.`;
@@ -36,6 +37,8 @@ const SECOND = `Each item is a search term, the countries where it trends, and t
 Pick the label that tells a visitor what the search term itself means.
 - A label about one particular person, company, product or news story is right only if the term itself names it or clearly refers to it.
 - If both labels are about the same subject and one only adds the country where the term trends, or is the usual full name, pick that fuller one.
+- If the term is a team and one label is a match of that very team, pick the match.
+- If the term is a kind of event (earthquake, supermoon) and one label is an event of that very kind in a country where the term trends, pick that event. This does not apply to other broad words: for "arrest", "lawsuit" or "Christmas" pick the general word.
 - "same": both are equally right, or you do not know the term.
 Return JSON {"items":[{"id":1,"pick":"a"|"b"|"same"}]} with every input id.`;
 
@@ -49,6 +52,8 @@ const clean = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").tr
 
 // 제안한 이름이 지금 이름과 사실상 같은지 (뜬 나라를 덧붙인 것만 다른 경우 포함)
 function sameLabel(it: LabelItem, name: string): boolean {
+  // 팀 이름을 검색한 것은 그 팀의 경기에 묶는 것이 맞다 ("lazio vs" → "Inter vs Lazio")
+  if (/ vs /i.test(it.topic) && key(name).length > 2 && key(it.topic).includes(key(name))) return true;
   const scopes = new Set(it.scopes);
   const now = [key(it.topic), key(withoutPlace(it.topic, scopes))];
   return [key(name), key(withoutPlace(name, scopes))].some((n) => n && now.includes(n));

@@ -41,6 +41,13 @@ export function placeMismatch(topicName: string, term: string, scopes: Set<strin
   return !found.some((c) => c.name.test(t) || c.words.some((w) => t.includes(w)));
 }
 
+// 이름에서 지금 뜬 나라의 이름을 뺀 것 ("Pensions in Finland" → "pensions in "). 제목 확인(label.ts)이 같은 이름인지 볼 때 쓴다
+export function withoutPlace(name: string, scopes: Set<string>): string {
+  let s = plain(name);
+  for (const c of COUNTRIES) if (scopes.has(c.code)) s = s.replace(c.name, " ");
+  return s;
+}
+
 export type Recheck = { id: number; at: string; raw?: boolean; name?: string }; // raw: 하루 동안 AI 제목 없이 둔 것, name: 떼어 낸 이슈 이름
 
 export async function recheckOldTopics(db: SupabaseClient, before: Recheck[]): Promise<{ log: Recheck[]; detached: number; returned: number; done: number }> {
@@ -78,13 +85,13 @@ export async function recheckOldTopics(db: SupabaseClient, before: Recheck[]): P
   }
   const list = [...kws.values()].filter((k) => k.google && !recent.has(k.id));
   const ids = [...new Set(list.map((k) => k.topic))];
-  const topics = new Map<number, { name: string; made: number }>();
+  const topics = new Map<number, { name: string; made: number; described?: boolean }>();
   for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await db.from("topics").select("id, name, topic_localizations(locale, generated_at)").eq("topic_localizations.locale", "en").in("id", ids.slice(i, i + 200));
+    const { data, error } = await db.from("topics").select("id, name, topic_localizations(locale, summary, generated_at)").eq("topic_localizations.locale", "en").in("id", ids.slice(i, i + 200));
     if (error) throw new Error(`이슈 조회 실패: ${error.message}`);
     for (const t of data ?? []) {
-      const made = (t.topic_localizations as { generated_at: string }[])[0]?.generated_at;
-      if (made) topics.set(t.id, { name: t.name, made: +new Date(made) });
+      const loc = (t.topic_localizations as { summary: string | null; generated_at: string }[])[0];
+      if (loc) topics.set(t.id, { name: t.name, made: +new Date(loc.generated_at), described: !!loc.summary });
     }
   }
   const days = new Map((await alwaysOnHistoryOnce(db, "search")).days);
@@ -94,9 +101,10 @@ export async function recheckOldTopics(db: SupabaseClient, before: Recheck[]): P
     const t = topics.get(k.topic);
     if (!t || wrong.length + back.length >= MAX_PER_RUN) continue;
     const age = (now - t.made) / 3600e3;
+    // 설명을 일부러 비운 넓은 낱말(label.ts)은 돌아와도 새로 쓰지 않는다
     const seen = days.get(`t${k.topic}`) ?? [];
     if (age > FRESH_HOURS && placeMismatch(t.name, k.text, scopes.get(k.topic)!)) wrong.push(k);
-    else if (age > RETURN_HOURS && seen.length && !seen.includes(1) && !seen.includes(2)) back.push(k);
+    else if (t.described && age > RETURN_HOURS && seen.length && !seen.includes(1) && !seen.includes(2)) back.push(k);
   }
   const nameOf = new Map<number, string>();
   for (const k of wrong) nameOf.set(k.id, topics.get(k.topic)!.name);

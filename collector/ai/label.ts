@@ -7,6 +7,7 @@
 // 순위 계산 전에 하므로 순위도 함께 바로잡힌다. 한 검색어는 같은 이슈에 대해 한 번만 확인한다 (keywords.label_checked).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CATEGORY_SLUGS, type CategorySlug } from "../../config/categories";
+import { AI_LOCALES, TRANSLATED_LOCALES } from "../../config/limits";
 import { toSlug } from "../normalize";
 import { latestShownItems, latestSnapshots } from "../ranking";
 import { callJson } from "./providers";
@@ -222,11 +223,18 @@ export async function checkLabels(db: SupabaseClient): Promise<{ checked: number
     }
     for (const f of fixes) seen.get(f.id)!.topic = topicOf.get(f.id)!;
     await mark(fixes.map((f) => f.id));
-    // 넓은 낱말은 왜 떴는지 지어내지 않게 문구도 빈칸으로 못 박는다 (이미 설명이 있던 이슈는 그대로 둔다)
+    // 넓은 낱말은 왜 떴는지 지어내지 않게 설명과 문구를 비운다. 이미 있던 이슈로 옮긴 것도 비운다
+    // (다른 나라 뉴스로 쓴 옛 설명이 붙어 있을 수 있다. 예: "Christmas"에 인도의 새 지침 이야기)
     const broad = [...new Set(fixes.filter((f) => f.broad).map((f) => topicOf.get(f.id)!))];
-    if (broad.length) {
-      const { error: e } = await db.from("topic_localizations").update({ tagline: "" }).in("topic_id", broad).eq("model", "label-check").is("summary", null).is("tagline", null);
-      if (e) throw new Error(`빈 문구 저장 실패: ${e.message}`);
+    for (let i = 0; i < broad.length; i += 200) {
+      const part = broad.slice(i, i + 200);
+      const { data, error: e } = await db.from("topic_localizations").select("topic_id").in("topic_id", part).eq("locale", "en").not("summary", "is", null);
+      if (e) throw new Error(`옛 설명 확인 실패: ${e.message}`);
+      const u = await db.from("topic_localizations").update({ summary: null, tagline: "" }).in("topic_id", part).in("locale", AI_LOCALES);
+      if (u.error) throw new Error(`설명 비우기 실패: ${u.error.message}`);
+      const old = (data ?? []).map((r) => r.topic_id);
+      const d = old.length ? await db.from("topic_localizations").delete().in("topic_id", old).in("locale", TRANSLATED_LOCALES) : null;
+      if (d?.error) throw new Error(`번역 초기화 실패: ${d.error.message}`);
     }
     for (const f of fixes) console.log(`  제목 고침: ${itemOf.get(f.id)!.term} : ${itemOf.get(f.id)!.topic} → ${f.name}${f.broad ? " (넓은 말)" : ""}`);
   }

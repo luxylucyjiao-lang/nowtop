@@ -10,7 +10,7 @@ on:
     # 매시 17분 (UTC 기준). 정각은 GitHub이 붐벼서 피함.
     # 실제로는 GitHub이 붐비면 자주 빠지므로, 주 실행은 Cloudflare Worker(cloudflare/collect-trigger.js)가
     # 매시간 아래 workflow_dispatch로 요청한다. 이 예약은 Worker가 멈췄을 때의 보조 역할
-    # (Worker가 부른 실행이 최근에 있으면 아래 check 단계에서 바로 끝낸다. 두 번씩 돌면 Supabase 사용량이 두 배가 된다)
+    # (Worker가 부른 실행이 최근에 있으면 아래 check 단계에서 바로 끝낸다. 두 번씩 돌면 AI 무료 한도를 두 배로 쓴다)
     - cron: "17 * * * *"
   workflow_dispatch: {} # Actions 화면의 "Run workflow" 버튼 또는 Cloudflare Worker가 실행
 
@@ -50,13 +50,25 @@ jobs:
           cache: npm
       - run: npm ci
         if: steps.check.outputs.skip != '1'
+      # 데이터베이스는 R2에 암호화한 파일로 있다. 받아서 이 컴퓨터에서 켜고, 수집이 끝나면 run.ts 가 다시 저장한다 (collector/dbfile.ts)
+      # DB_FILE_SECRET: 파일의 암호. 이 비밀값을 지우거나 바꾸면 데이터베이스를 열 수 없다
+      - name: database
+        if: steps.check.outputs.skip != '1'
+        run: npx tsx collector/dbfile.ts start
+        env:
+          DB_PREFIX: db
+          DB_FILE_SECRET: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       - run: npx tsx collector/run.ts
         id: collect
         if: steps.check.outputs.skip != '1'
         env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DB_PREFIX: db
+          DB_FILE_SECRET: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:3000
+          SUPABASE_SERVICE_ROLE_KEY: local # 이 컴퓨터 안에서만 쓰므로 열쇠가 필요 없다
           COLLECTOR_CONTACT_EMAIL: ${{ secrets.COLLECTOR_CONTACT_EMAIL }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

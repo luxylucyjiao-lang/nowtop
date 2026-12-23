@@ -20,6 +20,7 @@ import { translateTopics } from "./ai/translate";
 import { processPendingKeywords } from "./ai/process";
 import { aiReport } from "./ai/providers";
 import { recheckOldTopics, type Recheck } from "./ai/recheck";
+import { checkLabels } from "./ai/label";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
 import type { Bundle } from "../lib/bundle";
@@ -245,6 +246,18 @@ async function main() {
       } catch (e) {
         console.log(`시리즈 확인 실패: ${e instanceof Error ? e.message : e}`);
       }
+    }
+  }
+
+  // 구글 검색어에 붙은 제목이 검색어의 뜻과 같은지 한 번 더 확인 (순위를 계산하기 전에)
+  if (db && !NO_AI) {
+    try {
+      const l = await checkLabels(db);
+      const plain = new Set(l.plain.map((r) => r.id));
+      rechecked = [...rechecked.filter((r) => !plain.has(r.id)), ...l.plain];
+      if (l.checked || l.waiting) console.log(`::notice title=제목 확인::${l.checked}개 확인, ${l.fixed}개 고침, ${plain.size}개는 원래 검색어만 표시, ${l.waiting}개는 다음에`);
+    } catch (e) {
+      console.log(`::notice title=제목 확인::실패: ${e instanceof Error ? e.message : e}`);
     }
   }
 

@@ -28,6 +28,10 @@ export async function promoteLiteTopics(db: SupabaseClient): Promise<{ promoted:
 
   const { error } = await db.from("keywords").update({ ai_status: "pending", ai_attempts: 0 }).in("id", kws);
   if (error) throw new Error(`다시 처리 표시 실패: ${error.message}`);
-  const r = await processPendingKeywords(db, { only: kws, full: true });
+  // 이미 확인한 이름(label.ts)이 설명을 만들면서 바뀌지 않게 지금 이름을 알려 준다
+  const { data: ts, error: e2 } = await db.from("topics").select("id, name").in("id", ids.filter((id) => kws.includes(best.get(id)!)));
+  if (e2) throw new Error(`이름 조회 실패: ${e2.message}`);
+  const current = new Map((ts ?? []).map((t) => [best.get(t.id)!, t.name as string]));
+  const r = await processPendingKeywords(db, { only: kws, full: true, current });
   return { promoted: kws.length, done: r.done, models: r.models };
 }

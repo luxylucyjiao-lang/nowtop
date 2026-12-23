@@ -31,25 +31,7 @@ env:
   R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
   R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 jobs:
-  first:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: init
-        run: npx tsx scripts/db-init.mts 2>&1 | tee log.txt
-      - name: collect
-        run: npx tsx collector/run.ts 2>&1 | tee log.txt
-      - name: report
-        if: failure()
-        run: node scripts/tail-log.mjs
   second:
-    needs: first
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

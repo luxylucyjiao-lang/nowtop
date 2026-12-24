@@ -39,6 +39,9 @@ export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Pr
   };
 }
 
+const VISIT_COUNT = `(function(){try{if(localStorage.getItem("nowtop-owner")==="1")return}catch(e){}
+var s=document.createElement("script");s.defer=true;s.src="https://static.cloudflareinsights.com/beacon.min.js";s.setAttribute("data-cf-beacon",'{"token":"a932bf4158e2419e8d9e9411bf173e8f"}');document.body.appendChild(s)})()`;
+
 export default async function RootLayout({ children, params }: LayoutProps<"/[locale]">) {
   const { locale } = await params;
   if (!hasLocale(locale)) notFound();
@@ -57,14 +60,12 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[lo
           <Footer locale={locale} />
         </div>
         {/* 방문자 통계 (Cloudflare Web Analytics, 무료·상업 사용 가능): 쿠키 없이 페이지 조회 수만 센다.
-            토큰은 페이지에 공개되는 값이라 비밀이 아니다. 실제 사이트에서만 보낸다 */}
+            토큰은 페이지에 공개되는 값이라 비밀이 아니다. 실제 사이트에서만 보내고,
+            관리자 페이지(cloudflare/admin)를 연 브라우저는 세지 않는다 */}
         {process.env.NODE_ENV === "production" && (
-          <Script
-            id="cf-web-analytics"
-            strategy="afterInteractive"
-            src="https://static.cloudflareinsights.com/beacon.min.js"
-            data-cf-beacon='{"token": "a932bf4158e2419e8d9e9411bf173e8f"}'
-          />
+          <Script id="visit-count" strategy="afterInteractive">
+            {VISIT_COUNT}
+          </Script>
         )}
       </body>
     </html>

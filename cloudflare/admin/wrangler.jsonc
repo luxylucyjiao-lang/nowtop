@@ -8,5 +8,9 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "nowtop.day/admin*", "zone_name": "nowtop.day" }],
+  // 끝난 날의 방문 합계 보관 (무료 한도 안)
+  "durable_objects": { "bindings": [{ "name": "DAYS", "class_name": "Days" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Days"] }],
+  "triggers": { "crons": ["30 18 * * *"] }, // 한국 시간 새벽 3시 30분
   "ratelimits": [{ "name": "LOGIN", "namespace_id": "7301", "simple": { "limit": 5, "period": 60 } }]
 }

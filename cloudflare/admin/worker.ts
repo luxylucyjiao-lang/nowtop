@@ -4,18 +4,20 @@ import { CATEGORIES } from "../../config/categories";
 import { TRENDING, getRegion } from "../../config/countries";
 import { LOCALE_NAMES, type Locale } from "../../config/limits";
 import { SOURCES, type SourceId } from "../../config/sources";
-import { dayIn, readStats, type Row, type Stats } from "./stats";
+import { CLIENT } from "./client";
+import { Days, storeOf, type DaysBinding } from "./days";
+import { FIRST_DAY, dayOf, readStats, sourceKind, sourceName, type DayStats } from "./stats";
 
 type Env = {
   ADMIN_PASSWORD?: string;
   STATS_TOKEN?: string;
   ACCOUNT_ID?: string;
+  DAYS?: DaysBinding;
   LOGIN?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 };
 const COOKIE = "__Secure-nowtop-admin";
 const KEEP_DAYS = 90;
 const MIN_PASSWORD = 12;
-const PERIODS = [1, 7, 30];
 
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -40,7 +42,6 @@ export async function goodTicket(password: string, ticket: string | undefined, n
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const n = (v: number) => v.toLocaleString("ko-KR");
 
 // 주소를 알아보기 쉬운 이름으로: /ko/country/kr → 한국 (한국어)
 export function pageName(path: string): string {
@@ -71,10 +72,15 @@ const CSS = `:root{color-scheme:light;--bg:#f6f1e6;--fg:#1f1b16;--muted:#6b6258;
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 main{max-width:680px;margin:auto;padding:24px 20px 60px}h1{font:700 26px/1.3 Georgia,"Noto Serif KR",serif;margin:0}h2{font-size:15px;margin:34px 0 4px}p{margin:6px 0}
 a{color:inherit;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:4px}.note{font-size:13px;color:var(--faint)}
-nav{display:flex;gap:20px;border-bottom:1px solid var(--line);margin-top:30px}nav a{padding:8px 0;color:var(--muted)}nav a[aria-current]{color:var(--fg);font-weight:700;border-bottom:2px solid var(--fg);margin-bottom:-1px}
-.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:22px}.sum div{border-top:1px solid var(--line);padding-top:8px}.sum b{display:block;font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums}.sum span{font-size:13px;color:var(--muted);display:block}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:22px}.sum div{border-top:1px solid var(--line);padding-top:8px}.sum b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}.sum span{font-size:13px;color:var(--muted);display:block}
 @media(max-width:480px){.sum{grid-template-columns:repeat(2,1fr)}}
-.chart{display:flex;align-items:flex-end;gap:2px;height:120px;border-bottom:1px solid var(--line);margin-top:12px}.chart i{flex:1;background:var(--bar);border-radius:2px 2px 0 0;min-height:0}.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--faint)}
+.tabs{display:flex;gap:20px;border-bottom:1px solid var(--line);margin-top:26px}.tabs button{padding:8px 0;text-decoration:none;color:var(--muted);white-space:nowrap}.tabs button[aria-pressed=true]{color:var(--fg);font-weight:700;box-shadow:inset 0 -2px var(--fg)}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:22px}.head p{margin:0}.head b{font-size:20px}.kind{white-space:nowrap}.kind button{text-decoration:none;color:var(--muted);margin-left:14px;font-size:14px}.kind button[aria-pressed=true]{color:var(--fg);font-weight:700;text-decoration:underline}
+.plot{position:relative;height:190px;margin:46px 0 0 34px;border-bottom:1px solid var(--faint)}.grid{position:absolute;left:0;right:0;border-top:1px solid var(--line)}.grid span{position:absolute;right:100%;top:-9px;margin-right:6px;font-size:11px;color:var(--faint);white-space:nowrap}
+.bars{position:absolute;inset:0;display:flex}.bars button{flex:1;min-width:0;padding:0;position:relative;text-decoration:none;outline-offset:-2px}.bars i{position:absolute;left:50%;transform:translateX(-50%);bottom:0;width:calc(100% - 2px);max-width:24px;background:var(--bar);border-radius:4px 4px 0 0}.bars button:hover,.bars .on{background:color-mix(in srgb,var(--fg) 8%,transparent)}.bars em{position:absolute;left:50%;transform:translateX(-50%);font:12px/1 system-ui,sans-serif;white-space:nowrap}
+.x{display:flex;margin-left:34px;font-size:11px;color:var(--faint)}.x span{flex:1;min-width:0;white-space:nowrap;display:flex;justify-content:center;padding-top:4px}
+.tip{position:absolute;z-index:2;background:var(--fg);color:var(--bg);padding:8px 12px;font-size:13px;line-height:1.5;pointer-events:none;white-space:nowrap;border-radius:4px}.tip b{font-size:15px}.tip[hidden]{display:none}
+.share{display:block;height:3px;background:var(--bar);margin-top:4px;border-radius:0 2px 2px 0}.pc{color:var(--muted);font-size:13px}.pick{border-left:3px solid var(--bar);padding:4px 12px;margin-top:16px}
 table{width:100%;border-collapse:collapse}th{font-weight:400;font-size:12px;color:var(--faint);text-align:right;padding:4px 0}th:first-child{text-align:left}td{border-top:1px solid var(--line);padding:8px 0;vertical-align:top}td+td,th+th{text-align:right;width:64px;font-variant-numeric:tabular-nums}
 input{font:inherit;width:100%;padding:10px;border:1px solid var(--faint);background:transparent;color:inherit;margin:6px 0 14px}button{font:inherit;background:none;border:0;color:inherit;text-decoration:underline;text-underline-offset:4px;padding:6px 0;cursor:pointer}form.in button{background:var(--fg);color:var(--bg);padding:10px 20px;text-decoration:none}
 :focus-visible{outline:2px solid var(--bar);outline-offset:2px}.bad{color:#b3261e}@media(prefers-color-scheme:dark){.bad{color:#f2b8b5}}footer{margin-top:44px;border-top:1px solid var(--line);padding-top:14px}`;
@@ -104,45 +110,16 @@ const loginPage = (msg = "", status = 200) =>
     status,
   );
 
-const table = (title: string, head: string, rows: (Row & { name: string })[], label: (s: string) => string, max = 15) =>
-  `<h2>${title}</h2>${
-    rows.length
-      ? `<table><thead><tr><th scope="col">${head}</th><th scope="col">방문</th><th scope="col">조회</th></tr></thead><tbody>${rows
-          .slice(0, max)
-          .map((r) => `<tr><td>${label(r.name)}</td><td>${n(r.visits)}</td><td>${n(r.views)}</td></tr>`)
-          .join("")}</tbody></table>`
-      : `<p class="note">아직 기록이 없습니다.</p>`
-  }`;
-
-export function dashboard(s: Stats, period: number, tz: string, now = Date.now()): string {
-  const total = (list: Row[]) => list.reduce((a, r) => ({ views: a.views + r.views, visits: a.visits + r.visits }), { views: 0, visits: 0 });
-  const boxes: [string, Row][] = [
-    ["오늘", total(s.days.slice(-1))],
-    ["어제", total(s.days.slice(-2, -1))],
-    ["최근 7일", total(s.days.slice(-7))],
-    ["최근 30일", total(s.days)],
-  ];
-  const top = Math.max(1, ...s.days.map((d) => d.visits));
-  const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
-  const region = new Intl.DisplayNames("ko", { type: "region" });
-  const country = (c: string) => {
-    try {
-      return esc(region.of(c) ?? c);
-    } catch {
-      return esc(c || "알 수 없음");
-    }
-  };
-  const device = (d: string) => ({ desktop: "PC", mobile: "휴대폰", tablet: "태블릿" })[d] ?? esc(d || "알 수 없음");
-  const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
-  return `<h1>방문자</h1><p class="note">${md(dayIn(tz, now))} ${clock} 기준 (${esc(tz)} 시간) · 로봇 제외</p>
-<div class="sum">${boxes.map(([k, r]) => `<div><span>${k}</span><b>${n(r.visits)}</b><span>조회 ${n(r.views)}</span></div>`).join("")}</div>
-<h2>날짜별 방문</h2><div class="chart" role="img" aria-label="최근 30일 날짜별 방문. 가장 많은 날 ${n(top)}번">${s.days.map((d) => `<i style="height:${((100 * d.visits) / top).toFixed(1)}%" title="${md(d.day)}: 방문 ${n(d.visits)}, 조회 ${n(d.views)}"></i>`).join("")}</div>
-<div class="axis"><span>${md(s.days[0].day)}</span><span>가장 많은 날 ${n(Math.max(0, ...s.days.map((d) => d.visits)))}번</span><span>오늘</span></div>
-<nav aria-label="기간">${PERIODS.map((p) => `<a href="/admin?days=${p}"${p === period ? ' aria-current="page"' : ""}>${p === 1 ? "오늘" : `최근 ${p}일`}</a>`).join("")}</nav>
-${table("유입 경로", "어디에서 왔는지", s.sources, esc)}
-${table("많이 본 페이지", "페이지", s.pages, (p) => `<a href="${esc(p.startsWith("/") && !p.startsWith("//") ? p : "/")}">${esc(pageName(p))}</a>`, 20)}
-${table("나라", "나라", s.countries, country)}
-${table("기기", "기기", s.devices, device)}
+export function dashboard(days: Record<string, DayStats>, now = Date.now()): string {
+  const names = (col: "sources" | "pages", name: (k: string) => string) => Object.fromEntries([...new Set(Object.values(days).flatMap((d) => Object.keys(d[col])))].map((k) => [k, name(k)]));
+  const data = { today: dayOf(now), first: FIRST_DAY, days, sources: names("sources", sourceName), kinds: names("sources", sourceKind), pages: names("pages", (p) => (p ? pageName(p) : "그 밖의 페이지")) };
+  const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+  return `<h1>방문자</h1><p class="note">${clock} 기준 · 한국 시간 · 로봇 제외</p>
+<div class="sum" id="sum"></div><div class="tabs" id="tabs" role="group" aria-label="기간"></div>
+<div class="head"><p id="tot"></p><div class="kind" id="kind" role="group" aria-label="방문 또는 조회"></div></div>
+<div class="plot" id="plot"><div id="grid" aria-hidden="true"></div><div class="bars" id="bars"></div><div class="tip" id="tip" hidden></div></div><div class="x" id="x" aria-hidden="true"></div>
+<p class="note">막대에 마우스를 올리면 숫자가 보이고, 누르면 아래 표가 그날 것만 보입니다.</p><div id="pick" aria-live="polite"></div><div id="tables"></div>
+<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
 <footer><p class="note">방문: 다른 곳에서 들어온 횟수(같은 사람이 두 번 오면 2번). 조회: 본 페이지 수.</p>
 <p><span id="me"></span> <button id="flip" type="button" hidden></button></p>
 <form method="post" action="/admin/logout"><button>로그아웃</button></form></footer>`;
@@ -177,16 +154,18 @@ const worker = {
     const ticket = (req.headers.get("cookie") ?? "").match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`))?.[1];
     if (!(await goodTicket(password, ticket))) return loginPage();
 
-    if (!env.STATS_TOKEN || !env.ACCOUNT_ID) return html("<h1>방문자</h1><p>통계를 읽는 열쇠(STATS_TOKEN)가 아직 없습니다.</p>", 503);
-    const want = Number(url.searchParams.get("days"));
-    const period = PERIODS.includes(want) ? want : 7;
-    const tz = (req as { cf?: { timezone?: string } }).cf?.timezone ?? "Asia/Seoul";
+    if (!env.STATS_TOKEN || !env.ACCOUNT_ID || !env.DAYS) return html("<h1>방문자</h1><p>통계를 읽는 열쇠(STATS_TOKEN)가 아직 없습니다.</p>", 503);
     try {
-      return html(dashboard(await readStats(env.STATS_TOKEN.trim(), env.ACCOUNT_ID, period, tz), period, tz), 200, OWNER);
+      return html(dashboard(await readStats(env.STATS_TOKEN.trim(), env.ACCOUNT_ID, storeOf(env.DAYS))), 200, `${CLIENT}\n${OWNER}`);
     } catch (e) {
       console.log("통계 읽기 실패", e instanceof Error ? e.message : e);
       return html("<h1>방문자</h1><p>통계를 읽지 못했습니다. 잠시 뒤 다시 열어 보고, 계속되면 STATS_TOKEN 열쇠를 확인해 주세요.</p>", 502);
     }
   },
+  // 하루 한 번 끝난 날의 합계를 저장한다 (페이지를 오래 열지 않아도 기록이 끊기지 않게)
+  async scheduled(_: unknown, env: Env): Promise<void> {
+    if (env.STATS_TOKEN && env.ACCOUNT_ID && env.DAYS) await readStats(env.STATS_TOKEN.trim(), env.ACCOUNT_ID, storeOf(env.DAYS));
+  },
 };
+export { Days };
 export default worker;

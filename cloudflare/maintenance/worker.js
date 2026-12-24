@@ -1,5 +1,6 @@
 // 점검 안내 화면 (Cloudflare Worker). 2026-12-22 Vercel이 무료 한도 초과로 사이트를 정지시켜(402) 대신 띄운다.
-// 검색엔진에는 503 + Retry-After 로 "잠시 멈춤"이라고 알린다. 새 사이트를 연결하면 이 Worker의 주소 연결(route)을 뺀다.
+// 검색엔진에는 503 + Retry-After 로 "잠시 멈춤"이라고 알린다. 2026-12-24 새 사이트를 연결한 뒤로는 www 주소를 넘기는 일만 한다.
+// 다시 점검 화면을 띄우려면 Cloudflare에서 nowtop.day/* 연결을 nowtop-site 에서 nowtop-maintenance 로 바꾼다.
 // 배포: npx wrangler deploy -c cloudflare/maintenance/wrangler.jsonc
 const LOCALES = ["en", "ko", "ja", "zh", "es", "pt", "id", "de", "fr"];
 const TEXT = {
@@ -57,6 +58,8 @@ export default {
     const url = new URL(req.url);
     const file = FILES[url.pathname];
     if (file) return new Response(file[1], { headers: { "content-type": `${file[0]}; charset=utf-8`, "cache-control": "public, max-age=300" } });
+    // 새 사이트가 열려 있는 동안 www 주소는 nowtop.day 로 넘긴다 (같은 화면이 두 주소로 보이지 않게)
+    if (url.hostname === "www.nowtop.day") return Response.redirect(`https://nowtop.day${url.pathname}${url.search}`, 301);
     return new Response(page(pickLocale(req, url.pathname)), {
       status: 503,
       headers: { "content-type": "text/html; charset=utf-8", "retry-after": "86400", "cache-control": "no-store" },

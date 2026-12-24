@@ -4,6 +4,7 @@
   "main": "worker.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "routes": [{ "pattern": "nowtop.day/*", "zone_name": "nowtop.day" }],
   "assets": { "directory": "../../out", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "nowtop-data" }],
   "vars": { "PACK": "" }

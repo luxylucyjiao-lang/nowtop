@@ -11,6 +11,7 @@ import { sleep } from "../lib/http";
 import { toSlug } from "../normalize";
 import { latestShownItems, latestSnapshots } from "../ranking";
 import { gdeltNews, mapLimit, wikiIntro, youtubeDescriptions } from "./evidence";
+import { unsupportedNumber } from "./numbers";
 import { callJson } from "./providers";
 
 type Input = {
@@ -196,6 +197,13 @@ function validate(out: Output, input: Input) {
     locales[l] = { title, summary: clean(v?.summary, AI.summaryMaxChars + 40) };
   }
   if (!locales.en) return null;
+  // 설명에 근거에 없는 숫자가 있으면 모든 언어의 설명을 비운다 (금액·나이 등을 잘못 옮긴 것, numbers.ts)
+  const facts = [input.text, input.channel, input.videoDescription, input.encyclopedia, input.currentTopic, topicName, ...input.news].filter((x): x is string => !!x);
+  const odd = Object.values(locales).map((l) => unsupportedNumber(l.summary, facts)).find((n) => n !== null);
+  if (odd !== undefined) {
+    console.log(`  근거에 없는 숫자(${odd})가 있어 설명을 뺌: ${topicName}`);
+    for (const l of Object.values(locales)) l.summary = "";
+  }
   // 곡: 이름은 모든 언어에서 같은 원래 표기, 설명은 비워 둔다 (차트에서 확인되는 일이 있을 때만 collector/songs.ts가 붙인다)
   if (input.musicChart) for (const l of Object.keys(locales)) locales[l] = { title: topicName, summary: "" };
   return { keywordId: input.id, topicSlug, topicName, category, sensitive: out.sensitive === true, locales };

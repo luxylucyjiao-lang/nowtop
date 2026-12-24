@@ -35,6 +35,9 @@ export type GRow = { rank: number; topic_id: number | null; keyword_id: number; 
 export type HRow = { computed_at: string; rank: number; topic_id: number | null; keyword_id: number };
 export type BNews = { keyword_id: number; title: string; publisher: string | null; url: string; published_at: string | null; first_seen_at: string };
 
+// 나라별 목록에서 AI가 고른 뉴스 제목 (collector/ai/newsPick.ts). title이 ""이면 맞는 뉴스가 없다고 확인한 것
+export type Pick = { id: number; scope: string; at: string; title: string; publisher: string | null };
+
 export type Bundle = {
   v: number;
   generatedAt: string;
@@ -49,6 +52,7 @@ export type Bundle = {
   everRanked: number[]; // 종합 순위에 오른 적이 있는 이슈 (검색엔진 색인 판단)
   past?: { id: number; leftAt: string }[]; // 종합 순위에 올랐다가 방금 모든 목록에서 내려간 이슈 (30일 보관 페이지를 만들 때까지 몇 시간만 담아 둔다)
   rechecked?: { id: number; at: string }[]; // 최근 하루 동안 옛 제목을 다시 확인한 검색어 (collector/ai/recheck.ts)
+  picks?: Pick[];
   locsSince: string; // 이슈 설명을 이 시각 이후 바뀐 것만 다시 읽었다 (다음 파일 만들 때 기준)
 };
 export const NEWS_PER_KEYWORD = 5;
@@ -67,6 +71,7 @@ export type BundleIndex = {
   childrenOf: Map<number, BTopic[]>;
   newsByKeyword: Map<number, BNews[]>;
   everRanked: Set<number>;
+  picks: Map<string, Pick>; // "검색어|나라" → 고른 뉴스
 };
 
 export function indexBundle(b: Bundle): BundleIndex {
@@ -91,6 +96,7 @@ export function indexBundle(b: Bundle): BundleIndex {
     childrenOf,
     newsByKeyword,
     everRanked: new Set(b.everRanked),
+    picks: new Map((b.picks ?? []).map((p) => [`${p.id}|${p.scope}`, p])),
   };
 }
 

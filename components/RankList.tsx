@@ -97,7 +97,7 @@ function Row({
         <h3 className="font-serif text-[19px] font-bold leading-snug">
           <span className="group-hover:underline group-hover:underline-offset-4">{item.title}</span>
           {/* 왜 떴는지 짧은 문구 (설명이 함께 보이는 상위 줄에도 표시: 설명이 배경 설명일 때 이유가 빠지지 않게) */}
-          {item.tagline && (
+          {item.tagline && !item.headline && (
             <span className="ml-2 align-[1px] font-sans text-[14px] font-normal text-muted">{item.tagline}</span>
           )}
         </h3>
@@ -107,7 +107,14 @@ function Row({
             {PARTS[locale]}: {item.parts.join(" · ")}
           </div>
         ) : null}
-        {withSummary && item.summary && (
+        {/* 나라 목록: AI 설명 대신 실제 뉴스 제목과 언론사 */}
+        {item.headline && (
+          <p className="mt-1 line-clamp-2 text-[15px] leading-relaxed text-muted">
+            {item.headline.title}
+            {item.headline.publisher && <span className="text-xs text-faint"> · {item.headline.publisher}</span>}
+          </p>
+        )}
+        {withSummary && !item.headline && item.summary && (
           <p className="mt-1 line-clamp-2 text-[15px] leading-relaxed text-muted">{item.summary}</p>
         )}
         <div className="mt-1.5 text-xs text-faint">{meta.join(" · ")}</div>

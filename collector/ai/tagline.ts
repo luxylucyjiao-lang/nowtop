@@ -3,9 +3,11 @@
 // 그래도 쓸 말이 없으면 빈 문자열로 저장해 다시 묻지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AI_LOCALES as LOCALES, TRANSLATED_LOCALES } from "../../config/limits";
-import { latestShownItems, latestSnapshots } from "../ranking";
 import { mapLimit, wikiIntro } from "./evidence";
+import { deathIsOwn, saysDeath } from "./death";
+import { unsupportedNumber } from "./numbers";
 import { callJson } from "./providers";
+import { topicReach } from "./reach";
 
 const BATCH = 15; // 위키백과 첫 문단까지 넣으면 요청이 커서 작게 나눔
 const MAX_PER_RUN = 200;
@@ -88,21 +90,9 @@ async function evidenceFor(db: SupabaseClient, topicIds: number[]) {
 type Row = { topic_id: number; locale: string; title: string; summary: string | null; tagline: string | null };
 
 export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; model?: string }> {
-  // 지금 화면에 보이는 이슈 (종합 순위 순서를 우선)
-  const { data: last } = await db.from("global_rankings").select("computed_at").order("computed_at", { ascending: false }).limit(1);
-  const order: number[] = [];
-  if (last?.[0]) {
-    const { data: gr } = await db
-      .from("global_rankings")
-      .select("topic_id")
-      .eq("computed_at", last[0].computed_at)
-      .not("topic_id", "is", null)
-      .order("rank");
-    for (const r of gr ?? []) order.push(r.topic_id);
-  }
-  const shown = await latestShownItems(db, await latestSnapshots(db));
-  for (const r of shown) if (r.keywords?.topic_id) order.push(r.keywords.topic_id);
-  const ids = [...new Set(order)];
+  // 여러 곳에 뜬 이슈 먼저, 그다음 뉴스가 없는 위키백과·유튜브 이슈 (reach.ts)
+  const { wide, rest } = await topicReach(db);
+  const ids = [...wide, ...rest];
   if (!ids.length) return { done: 0 };
 
   // 아직 문구가 없는(tagline이 null) 이슈만
@@ -152,12 +142,17 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
         let v = typeof o[r.locale] === "string" ? (o[r.locale] as string).trim().replace(/[.。]$/, "") : "";
         // 이름이 문구 안에 그대로 들어 있으면 빼고, 남는 게 너무 짧으면 버림
         if (v.includes(r.title)) v = v.replace(r.title, "").replace(/^[\s·:,-]+|[\s·:,-]+$/g, "");
+        // 근거에 없는 숫자가 들어간 문구·설명은 쓰지 않는다 (numbers.ts)
+        const facts = [...(evidence.get(id) ?? []), ...rows.flatMap((x) => [x.title, x.summary ?? ""])];
+        if (v && unsupportedNumber(v, facts) !== null) v = "";
         v = v.replace(/ 대 /g, " vs ");
         if (v.length > max + 6 || v.length < 2) v = ""; // "별세"처럼 두 글자도 허용
         // 설명이 이유를 빠뜨렸으면 이유부터 시작하는 설명으로 바꾼다
         const fix = (o.summary as Record<string, unknown> | undefined)?.[r.locale];
         const given = (r.summary ?? "").trim();
-        const summary = typeof fix === "string" && fix.trim().length >= 10 && fix.trim() !== given ? fix.trim().slice(0, 400) : undefined;
+        const summary = typeof fix === "string" && fix.trim().length >= 10 && fix.trim() !== given && unsupportedNumber(fix, facts) === null ? fix.trim().slice(0, 400) : undefined;
+        if (r.locale === "en" && /\p{Script=Hangul}/u.test(v)) v = ""; // 영어 자리에 한국어 문구를 쓴 것
+        if (saysDeath(v) && !deathIsOwn(r.title, summary ?? given)) v = ""; // 가족의 별세를 본인의 별세로 쓰지 않게 (death.ts)
         updates.push({ id, locale: r.locale, tagline: v, ...(v && summary ? { summary } : {}) });
       }
     }

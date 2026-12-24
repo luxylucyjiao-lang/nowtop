@@ -4,9 +4,9 @@
 // 아직 번역이 없는 이슈는 화면에서 영어로 보인다 (lib/data.ts).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { TRANSLATED_LOCALES } from "../../config/limits";
-import { latestShownItems, latestSnapshots } from "../ranking";
 import { mapLimit } from "./evidence";
 import { POLITICS, callJson } from "./providers";
+import { topicReach } from "./reach";
 
 const BATCH = 6; // 이슈 6개 × 7개 언어를 한 번에 (답이 너무 길어지지 않게)
 const MAX_PER_RUN = Number(process.env.TRANSLATE_MAX ?? 120);
@@ -49,28 +49,10 @@ async function politicalIds(db: SupabaseClient, ids: number[]): Promise<Set<numb
 
 type Row = { topic_id: number; locale: string; title: string; summary: string | null; tagline: string | null };
 
-// 지금 화면에 보이는 이슈 (종합 순위 순서를 먼저, 다음으로 나라별 목록)
-async function shownTopicIds(db: SupabaseClient): Promise<number[]> {
-  const order: number[] = [];
-  const { data: last } = await db.from("global_rankings").select("computed_at").order("computed_at", { ascending: false }).limit(1);
-  if (last?.[0]) {
-    const { data: gr } = await db
-      .from("global_rankings")
-      .select("topic_id")
-      .eq("computed_at", last[0].computed_at)
-      .not("topic_id", "is", null)
-      .order("rank");
-    for (const r of gr ?? []) order.push(r.topic_id);
-  }
-  const shown = await latestShownItems(db, await latestSnapshots(db));
-  for (const r of shown) if (r.keywords?.topic_id) order.push(r.keywords.topic_id);
-  return [...new Set(order)];
-}
-
 const clean = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 export async function translateTopics(db: SupabaseClient): Promise<{ done: number; model?: string }> {
-  const ids = await shownTopicIds(db);
+  const ids = (await topicReach(db)).wide; // 한 나라에만 뜬 이슈는 번역하지 않는다 (reach.ts)
   if (!ids.length) return { done: 0 };
 
   // 이슈마다 있는 번역과 영어 원문 모으기
@@ -183,7 +165,7 @@ export async function translateTopics(db: SupabaseClient): Promise<{ done: numbe
 
 // 수동 점검용: 번역이 얼마나 채워졌는지
 export async function translationCoverage(db: SupabaseClient) {
-  const ids = await shownTopicIds(db);
+  const ids = (await topicReach(db)).wide; // 한 나라에만 뜬 이슈는 번역하지 않는다 (reach.ts)
   const counts = await mapLimit(TRANSLATED_LOCALES as string[], 4, async (l) => {
     let n = 0;
     for (let i = 0; i < ids.length; i += 200) {

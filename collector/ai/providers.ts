@@ -40,6 +40,26 @@ function extractJson(text: string): string {
   return start >= 0 && end > start ? text.slice(start, end + 1) : text;
 }
 
+// 답이 JSON 하나로 끝나지 않고 뒤에 괄호나 글이 더 붙은 경우: 맨 앞의 온전한 묶음만 쓴다
+function firstObject(text: string): string {
+  const start = text.indexOf("{");
+  let depth = 0;
+  let quoted = false;
+  for (let i = Math.max(start, 0); i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === "{" || c === "[") depth++;
+    else if ((c === "}" || c === "]") && --depth === 0) return text.slice(start, i + 1);
+  }
+  return text;
+}
+// 왜 깨졌는지 (내용은 남기지 않는다): 끝이 잘렸는지, 중간이 깨졌는지
+const brokenWhy = (text: string, e: SyntaxError) =>
+  /end of JSON|Unterminated/i.test(e.message) ? "끝이 잘림" : `중간이 깨짐 ${Math.round((100 * Number(e.message.match(/position (\d+)/)?.[1] ?? 0)) / Math.max(text.length, 1) / 10) * 10}%`;
+
 async function post(ctx: Ctx, url: string, headers: Record<string, string>, body: unknown, label: string, maxMs = REQUEST_TIMEOUT_MS) {
   let res: Response;
   const timeout = Math.min(maxMs, remainingOf(ctx));
@@ -186,13 +206,23 @@ export async function callJson(
       break;
     }
     try {
-      const text = await callModel(ctx, spec, system, user);
-      JSON.parse(text); // 형식이 깨진 응답이면 다음 모델로
+      let text = await callModel(ctx, spec, system, user);
+      try {
+        JSON.parse(text);
+      } catch (e) {
+        const cut = firstObject(text);
+        try {
+          JSON.parse(cut);
+          text = cut;
+        } catch {
+          throw new AiError(`JSON 형식 오류 (${brokenWhy(text, e as SyntaxError)})`, true); // 형식이 깨진 응답이면 다음 모델로
+        }
+      }
       note(spec.model);
       return { model: spec.model, text, skipped: errors };
     } catch (e) {
-      note(spec.model, e instanceof SyntaxError ? "JSON 형식 오류" : e instanceof Error ? e.message : String(e));
-      errors.push(e instanceof SyntaxError ? `${spec.model}: JSON 형식 오류` : e instanceof Error ? e.message : String(e));
+      note(spec.model, e instanceof Error ? e.message : String(e));
+      errors.push(`${spec.model}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   throw new Error(`모든 AI 모델 실패 — ${errors.join(" / ")}`);

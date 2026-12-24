@@ -1,7 +1,8 @@
 // 화면용 데이터 읽기: 데이터 파일(lib/bundle.ts) 하나만 읽는다. 페이지를 만드는 동안 같은 계산은 한 번만 한다.
 import { ALWAYS_DAYS, alwaysOnFrom, foreignOf, foreignRows, rowId, rowsOfKind, sortWorld, worldAggregate, rollUpSeries, type LatestItem, type SeriesInfo, type Snap, type WorldAgg } from "@/collector/ranking";
+import { ownHeadline, tidy, type Headline } from "@/lib/headline";
 import { loadBundle, rowsFor, seriesFrom, type BundleIndex } from "@/lib/bundle";
-import { TRENDING, continentOf, type Continent, type Portal } from "@/config/countries";
+import { COUNTRIES, TRENDING, continentOf, type Continent, type Portal } from "@/config/countries";
 import { SOURCE_IDS, SOURCES, isSearch, isTrend, isYoutube, type SourceId } from "@/config/sources";
 import { CATEGORY_POWER, WORLD_POWER, itemScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
@@ -82,6 +83,7 @@ export type RankItem = {
   sourceCount: number;
   sources?: SourceId[];
   original?: string; // 원래 검색어 (제목과 다를 때만)
+  headline?: Headline; // 나라 페이지: 왜 떴는지 보여 주는 실제 뉴스 제목 (구글 트렌드 검색어만)
   // 종합 순위 기록에서 계산 (기록이 2회 이상 있을 때만)
   change?: number | "new"; // 직전 계산 대비 오른 칸 수 (+ 상승, − 하락), 직전에 없었으면 "new"
   bestRank?: number; // 이번에 순위에 머문 동안의 최고 순위
@@ -472,6 +474,13 @@ const SHOW_ONLY: boolean = false;
 // 나라별 순위: 그 나라의 최근 목록들을 이슈 단위로 합산
 // source를 주면 그 포털 목록만 (TRENDING은 유튜브·유튜브 음악·애플 뮤직을 합친 트렌드 콘텐츠), 없으면 검색 출처만 합친 종합.
 // category를 주면 그 카테고리 이슈만 사용한다
+// 나라 목록의 뉴스 제목: 제목에 검색어가 들어 있는 것 → 없으면 수집기가 고른 것 → 없으면 비워 둔다
+function headlineFor(ix: BundleIndex, code: string, k: KeywordRow, t: TopicRow | null): Headline | undefined {
+  const names = [k.text, ...(t ? [t.name, ...t.topic_localizations.map((l) => l.title)] : [])];
+  const n = ownHeadline(ix.newsByKeyword.get(k.id) ?? [], names, ix.b.generatedAt) ?? ix.picks.get(`${k.id}|${code}`);
+  return n?.title ? tidy(n) : undefined;
+}
+
 export const getCountryRanking = once(async (
   code: string,
   locale: Locale,
@@ -552,13 +561,17 @@ export const getCountryRanking = once(async (
     : null;
 
   const overlap = overlapOf(ix, sets.snaps, code, foreign);
+  const speaks = COUNTRIES.find((c) => c.code === code)?.newsLang.split("-")[0] === locale; // 이 화면 언어를 쓰는 나라
   const items: RankItem[] = top.map((g, i) => {
     const t = g.topicId ? (topics.get(g.topicId) ?? null) : null;
     const loc = localize(t, locale);
     const together = g.foreign ? [] : overlap.sources(g.key);
     const others = g.foreign || source === TRENDING ? [] : overlap.others(g.key);
     // 곡은 그 나라 차트의 공식 표기 그대로 (번역하지 않는다)
-    const title = g.chart || loc.title || g.keyword.text;
+    // 번역이 없는 이슈: 그 나라 말을 쓰는 화면에서는 영어 이름 대신 검색어 그대로가 자연스럽다
+    const own = speaks && t && !t.topic_localizations.some((x) => x.locale === locale) ? g.keyword.text.replace(/_/g, " ") : "";
+    const title = g.chart || own || loc.title || g.keyword.text;
+    const headline = source !== TRENDING && g.sources.has("google-trends") ? headlineFor(ix, code, g.keyword, t) : undefined;
     return {
       rank: i + 1,
       slug: t?.slug ?? g.keyword.slug,
@@ -571,6 +584,7 @@ export const getCountryRanking = once(async (
       sources: [...g.sources],
       // 나라 페이지는 긴 영상 제목도 보여준다. 대소문자·문장부호만 다르면 같은 것으로 본다
       original: g.chart || sameWords(g.keyword.text, title) ? undefined : g.keyword.text,
+      headline,
       change: rankChange(g.key, i + 1, prevRank),
       foreign: g.foreign || undefined,
       together: together.length >= 2 ? together : undefined,

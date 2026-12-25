@@ -3,6 +3,7 @@
 // 그래도 쓸 말이 없으면 빈 문자열로 저장해 다시 묻지 않는다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AI_LOCALES as LOCALES, TRANSLATED_LOCALES } from "../../config/limits";
+import { accuses, checkClaims, type Claim } from "./accuse";
 import { mapLimit, wikiIntro } from "./evidence";
 import { deathIsOwn, saysDeath } from "./death";
 import { unsupportedNumber } from "./numbers";
@@ -14,7 +15,7 @@ const MAX_PER_RUN = 200;
 const TIME_BUDGET_MS = 2 * 60_000;
 const MAX_LEN = { ko: 18, en: 32 } as const;
 
-const SYSTEM = `You write a very short phrase shown next to a topic name on a trending-topics website.
+export const SYSTEM = `You write a very short phrase shown next to a topic name on a trending-topics website.
 Input: "today" (date), and topics with "id", "name" and "summary" per language, plus "evidence": the Wikipedia intro, original search terms, video titles and news headlines (any language).
 For each topic return {"id", ${LOCALES.map((l) => `"${l}"`).join(", ")}} where each value is a short noun phrase in that language.
 1) Prefer WHY it trends now. Look hard for a recent event in the evidence first: news headlines, a death or birth date close to "today" in the Wikipedia intro, a release, match, election or announcement (e.g. "티저 예고편 공개", "8주년 이벤트 시작", "규모 5.8 지진 발생", "87세로 별세" / "Teaser trailer released", "Dies at 87"). Only state a death if the evidence gives the death date or says so.
@@ -24,6 +25,7 @@ If the evidence lists "Series entry" items, the topic is a whole franchise: say 
 Never include the topic name or any part of it in the phrase (bad: "G20 정상회의 개최" for "G20" → good: "정상회의 개최").
 For a match ("A vs B"), never repeat the team names: give the result, competition or stage (e.g. "118-100 매직 승리", "NBA 정규시즌", "세리에 A 16라운드").
 When a person died, the death is the phrase (e.g. "87세로 별세" / "Dies at 87"), not their famous role.
+For an investigation, arrest, lawsuit, trial or allegation, the phrase must show WHO is the target whenever it is not the topic itself (police investigate hospital staff over the death of A → for A: "사망 관련 의료진 수사" / "Hospital staff probed over death"; never just "경찰 수사 진행" / "Police investigation"). If the input does not make the target clear, use rule 2 instead.
 Korean: at most ${MAX_LEN.ko} characters, headline style without a sentence ending. English: at most ${MAX_LEN.en} characters.
 Do not repeat the topic name. Use ONLY facts in the input. Return "" only if the input says nothing useful.
 Also return "summary": {${LOCALES.map((l) => `"${l}"`).join(", ")}} for each topic. If your phrase gives a recent event (a death, release, match result, election, announcement...), the summary's FIRST sentence must be about that event (never put the event at the end after a background description), then say briefly who or what it is (e.g. "Lee Majors, the American actor best known for The Six Million Dollar Man, has died at 87." / "\"6백만 달러의 사나이\"로 유명한 미국 배우 리 메이저스가 87세로 별세했습니다."). If the given summary already starts with why it trends, or there is no event, return the given summary unchanged. 1-2 sentences, Korean ends in ~습니다/~입니다, names as in "name", only facts in the input.
@@ -132,6 +134,7 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
       console.log(`  문구 만들기 중단: ${e instanceof Error ? e.message : e}`);
       break;
     }
+    const claims: (Claim & { id: number; locale: string })[] = [];
     const updates: { id: number; locale: string; tagline: string; summary?: string }[] = [];
     for (const o of parsed.items ?? []) {
       const id = Number(o.id);
@@ -153,9 +156,22 @@ export async function fillTaglines(db: SupabaseClient): Promise<{ done: number; 
         const summary = typeof fix === "string" && fix.trim().length >= 10 && fix.trim() !== given && unsupportedNumber(fix, facts) === null ? fix.trim().slice(0, 400) : undefined;
         if (r.locale === "en" && /\p{Script=Hangul}/u.test(v)) v = ""; // 영어 자리에 한국어 문구를 쓴 것
         if (saysDeath(v) && !deathIsOwn(r.title, summary ?? given)) v = ""; // 가족의 별세를 본인의 별세로 쓰지 않게 (death.ts)
+        if (accuses(v)) claims.push({ id, locale: r.locale, name: r.title, phrase: v, facts: [summary ?? given, ...(evidence.get(id) ?? [])].filter(Boolean) });
         updates.push({ id, locale: r.locale, tagline: v, ...(v && summary ? { summary } : {}) });
       }
     }
+    // 수사·의혹 문구는 이름과 함께 읽어 오해가 없는지 한 번 더 확인한다 (accuse.ts)
+    const verdicts = await checkClaims(claims, until);
+    const retry = new Set<number>();
+    claims.forEach((c, k) => {
+      if (verdicts[k] === null) retry.add(c.id);
+      else if (!verdicts[k]) {
+        console.log(`  오해할 수 있는 문구 뺌: ${c.name} — ${c.phrase}`);
+        // 한 언어에서라도 오해할 수 있으면 두 언어 모두 비운다
+        for (const u of updates) if (u.id === c.id) u.tagline = "";
+      }
+    });
+    for (let k = updates.length - 1; k >= 0; k--) if (retry.has(updates[k].id)) updates.splice(k, 1);
     await mapLimit(updates, 10, async (u) => {
       const patch = u.summary ? { tagline: u.tagline, summary: u.summary } : { tagline: u.tagline };
       const { error } = await db.from("topic_localizations").update(patch).eq("topic_id", u.id).eq("locale", u.locale);

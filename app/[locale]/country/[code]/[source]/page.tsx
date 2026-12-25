@@ -4,10 +4,9 @@ import { Suspense } from "react";
 import { REGION_CODES, getRegion, portalsFor, type Portal } from "@/config/countries";
 import { languages } from "@/lib/seo";
 
-import { CountryView, countryHeading, countryTopTitles } from "@/components/CountryView";
-import { portalName } from "@/lib/trendText";
+import { CountryView, countryMeta } from "@/components/CountryView";
 import { RegionTabs } from "@/components/RegionTabs";
-import { DICT, hasLocale, type Locale } from "@/lib/i18n";
+import { hasLocale, type Locale } from "@/lib/i18n";
 
 // 나라별 플랫폼 순위: /ko/country/jp/youtube
 type Props = PageProps<"/[locale]/country/[code]/[source]">;
@@ -27,13 +26,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const c = getRegion(code);
   const s = validSource(code, source);
   if (!c || !s || !hasLocale(locale)) return { robots: { index: false } };
-  const t = DICT[locale];
   const path = (l: string) => `/${l}/country/${code}/${s}`;
-  const top = await countryTopTitles(c.code, locale, s);
-  const heading = countryHeading(locale, c.code, s);
   return {
-    title: heading,
-    description: top.length ? t.metaCountry(`${c.name[locale]} ${portalName(s, locale)}`, top) : undefined,
+    ...(await countryMeta(locale, c.code, s)),
     alternates: { canonical: path(locale), languages: languages((l) => path(l)) },
   };
 }

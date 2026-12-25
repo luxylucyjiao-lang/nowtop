@@ -28,7 +28,6 @@ const en = {
   searchesIn: (country: string, source: string, traffic: string) => `${country} · ${source} · ${traffic} searches`,
   foreignNote: "likely foreign residents",
   othersN: (n: number) => `and ${n} more`,
-  countryHeading: (name: string) => `Trending in ${name}`,
   allCountries: "All countries",
   close: "Close",
   darkMode: "Dark mode",
@@ -67,8 +66,6 @@ const en = {
     `${name} topics the world is searching now: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. From 55 countries and regions, updated every hour.`,
   metaHome: (top: string[]) =>
     `What the world is searching now: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia and Baidu from 55 countries and regions, updated every hour.`,
-  metaCountry: (name: string, top: string[]) =>
-    `Trending in ${name} now: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. With why each topic is trending.`,
 };
 
 type Dict = typeof en;
@@ -91,7 +88,6 @@ const ko: Dict = {
   searchesIn: (country, source, traffic) => `${country} ${source} · ${traffic}회 검색`,
   foreignNote: "국내 거주 외국인 검색으로 보임",
   othersN: (n) => `외 ${n}곳`,
-  countryHeading: (name) => `${name} 인기 검색어`,
   allCountries: "모든 나라",
   close: "닫기",
   darkMode: "어두운 화면",
@@ -129,8 +125,6 @@ const ko: Dict = {
     `지금 전 세계가 검색하는 ${name} 이슈: ${top3(top, (x, i) => `${i + 1}위 ${x}`)}. 55개 나라·지역 기준, 1시간마다 갱신합니다.`,
   metaHome: (top) =>
     `지금 전 세계가 검색하는 것: ${top3(top, (x, i) => `${i + 1}위 ${x}`)}. 55개 나라·지역의 구글 트렌드·유튜브·위키백과·바이두를 모아 1시간마다 갱신합니다.`,
-  metaCountry: (name, top) =>
-    `지금 ${name}에서 많이 검색하는 것: ${top3(top, (x, i) => `${i + 1}위 ${x}`)}. 왜 떴는지 함께 알려 드립니다.`,
 };
 
 const ja: Dict = {
@@ -151,7 +145,6 @@ const ja: Dict = {
   searchesIn: (country, source, traffic) => `${country} ${source} · 検索${traffic}回`,
   foreignNote: "在住外国人の検索とみられる",
   othersN: (n) => `ほか${n}件`,
-  countryHeading: (name) => `${name}の急上昇ワード`,
   allCountries: "すべての国",
   close: "閉じる",
   darkMode: "ダークモード",
@@ -189,8 +182,6 @@ const ja: Dict = {
     `いま世界で検索されている${name}のトピック：${top3(top, (x, i) => `${i + 1}位 ${x}`, "、")}。55の国と地域が対象、1時間ごとに更新。`,
   metaHome: (top) =>
     `いま世界が検索していること：${top3(top, (x, i) => `${i + 1}位 ${x}`, "、")}。55の国と地域のGoogleトレンド・YouTube・ウィキペディア・百度を集め、1時間ごとに更新。`,
-  metaCountry: (name, top) =>
-    `いま${name}で検索されていること：${top3(top, (x, i) => `${i + 1}位 ${x}`, "、")}。話題になった理由もあわせて紹介します。`,
 };
 
 const zh: Dict = {
@@ -211,7 +202,6 @@ const zh: Dict = {
   searchesIn: (country, source, traffic) => `${country} ${source} · 搜索${traffic}次`,
   foreignNote: "疑似当地外籍居民的搜索",
   othersN: (n) => `等 ${n} 处`,
-  countryHeading: (name) => `${name}热搜`,
   allCountries: "所有国家",
   close: "关闭",
   darkMode: "深色模式",
@@ -249,8 +239,6 @@ const zh: Dict = {
     `此刻全世界在搜索的${name}话题：${top3(top, (x, i) => `第${i + 1}名 ${x}`, "，")}。覆盖55个国家和地区，每小时更新。`,
   metaHome: (top) =>
     `此刻全世界在搜索什么：${top3(top, (x, i) => `第${i + 1}名 ${x}`, "，")}。汇总55个国家和地区的 Google 趋势、YouTube、维基百科和百度，每小时更新。`,
-  metaCountry: (name, top) =>
-    `此刻${name}在搜索什么：${top3(top, (x, i) => `第${i + 1}名 ${x}`, "，")}。并说明每个话题为何走红。`,
 };
 
 const es: Dict = {
@@ -271,7 +259,6 @@ const es: Dict = {
   searchesIn: (country, source, traffic) => `${country} · ${source} · ${traffic} búsquedas`,
   foreignNote: "probablemente residentes extranjeros",
   othersN: (n) => `y ${n} más`,
-  countryHeading: (name) => `Tendencias en ${name}`,
   allCountries: "Todos los países",
   close: "Cerrar",
   darkMode: "Modo oscuro",
@@ -309,8 +296,6 @@ const es: Dict = {
     `Temas de ${name} que el mundo busca ahora: ${top3(top, (x, i) => `n.º ${i + 1} ${x}`)}. 55 países y regiones, actualizado cada hora.`,
   metaHome: (top) =>
     `Lo que el mundo busca ahora: ${top3(top, (x, i) => `n.º ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia y Baidu de 55 países y regiones, actualizado cada hora.`,
-  metaCountry: (name, top) =>
-    `Tendencias en ${name} ahora: ${top3(top, (x, i) => `n.º ${i + 1} ${x}`)}. Con el motivo de cada tema.`,
 };
 
 const pt: Dict = {
@@ -331,7 +316,6 @@ const pt: Dict = {
   searchesIn: (country, source, traffic) => `${country} · ${source} · ${traffic} pesquisas`,
   foreignNote: "provavelmente residentes estrangeiros",
   othersN: (n) => `e mais ${n}`,
-  countryHeading: (name) => `Em alta: ${name}`,
   allCountries: "Todos os países",
   close: "Fechar",
   darkMode: "Modo escuro",
@@ -369,8 +353,6 @@ const pt: Dict = {
     `Temas de ${name} que o mundo pesquisa agora: ${top3(top, (x, i) => `nº ${i + 1} ${x}`)}. 55 países e regiões, atualizado a cada hora.`,
   metaHome: (top) =>
     `O que o mundo pesquisa agora: ${top3(top, (x, i) => `nº ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipédia e Baidu de 55 países e regiões, atualizado a cada hora.`,
-  metaCountry: (name, top) =>
-    `Em alta agora em ${name}: ${top3(top, (x, i) => `nº ${i + 1} ${x}`)}. Com o motivo de cada tema.`,
 };
 
 const id: Dict = {
@@ -391,7 +373,6 @@ const id: Dict = {
   searchesIn: (country, source, traffic) => `${country} · ${source} · ${traffic} pencarian`,
   foreignNote: "kemungkinan warga asing setempat",
   othersN: (n) => `dan ${n} lainnya`,
-  countryHeading: (name) => `Tren di ${name}`,
   allCountries: "Semua negara",
   close: "Tutup",
   darkMode: "Mode gelap",
@@ -429,8 +410,6 @@ const id: Dict = {
     `Topik ${name} yang sedang dicari dunia: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Dari 55 negara dan wilayah, diperbarui setiap jam.`,
   metaHome: (top) =>
     `Apa yang sedang dicari dunia: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia, dan Baidu dari 55 negara dan wilayah, diperbarui setiap jam.`,
-  metaCountry: (name, top) =>
-    `Sedang tren di ${name}: ${top3(top, (x, i) => `#${i + 1} ${x}`)}. Lengkap dengan alasan setiap topik.`,
 };
 
 const de: Dict = {
@@ -451,7 +430,6 @@ const de: Dict = {
   searchesIn: (country, source, traffic) => `${country} · ${source} · ${traffic} Suchen`,
   foreignNote: "vermutlich im Land lebende Ausländer",
   othersN: (n) => `und ${n} weitere`,
-  countryHeading: (name) => `Trends in ${name}`,
   allCountries: "Alle Länder",
   close: "Schließen",
   darkMode: "Dunkler Modus",
@@ -489,8 +467,6 @@ const de: Dict = {
     `${name}: Was die Welt gerade sucht: ${top3(top, (x, i) => `Platz ${i + 1} ${x}`)}. 55 Länder und Regionen, stündlich aktualisiert.`,
   metaHome: (top) =>
     `Was die Welt gerade sucht: ${top3(top, (x, i) => `Platz ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipedia und Baidu aus 55 Ländern und Regionen, stündlich aktualisiert.`,
-  metaCountry: (name, top) =>
-    `Gerade gefragt in ${name}: ${top3(top, (x, i) => `Platz ${i + 1} ${x}`)}. Mit dem Grund für jedes Thema.`,
 };
 
 const fr: Dict = {
@@ -511,7 +487,6 @@ const fr: Dict = {
   searchesIn: (country, source, traffic) => `${country} · ${source} · ${traffic} recherches`,
   foreignNote: "probablement des résidents étrangers",
   othersN: (n) => `et ${n} autres`,
-  countryHeading: (name) => `Tendances : ${name}`,
   allCountries: "Tous les pays",
   close: "Fermer",
   darkMode: "Mode sombre",
@@ -549,8 +524,6 @@ const fr: Dict = {
     `Sujets ${name} que le monde recherche en ce moment : ${top3(top, (x, i) => `n° ${i + 1} ${x}`)}. 55 pays et régions, mis à jour toutes les heures.`,
   metaHome: (top) =>
     `Ce que le monde recherche en ce moment : ${top3(top, (x, i) => `n° ${i + 1} ${x}`)}. Google Trends, YouTube, Wikipédia et Baidu dans 55 pays et régions, mis à jour toutes les heures.`,
-  metaCountry: (name, top) =>
-    `En tendance en ce moment : ${name} — ${top3(top, (x, i) => `n° ${i + 1} ${x}`)}. Avec la raison de chaque sujet.`,
 };
 
 export const DICT: Record<Locale, Dict> = { en, ko, ja, zh, es, pt, id, de, fr };

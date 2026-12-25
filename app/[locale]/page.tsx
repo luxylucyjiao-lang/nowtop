@@ -9,11 +9,11 @@ import { RegionNav } from "@/components/RegionNav";
 import { getGlobalRanking } from "@/lib/data";
 import { ListMark } from "@/components/BackNav";
 import { ContinentLinks } from "@/components/ContinentLinks";
-import { DICT, formatTime, hasLocale } from "@/lib/i18n";
+import { TITLE } from "@/lib/titleText";
+import { SITE_NAME, DICT, formatTime, hasLocale } from "@/lib/i18n";
 import { TREND, worldKindTabs } from "@/lib/trendText";
 import { SITE, languages } from "@/lib/seo";
 import { JsonLd } from "@/components/JsonLd";
-import { SITE_NAME } from "@/lib/i18n";
 
 // 종합 순위는 100위까지 계산해 두고, 목록은 50위까지 보여준다 ("새로 떠오른 것"은 100위 안에서 찾음)
 const FETCH = LIMITS.globalMax * 2;
@@ -24,6 +24,7 @@ export async function generateMetadata({ params }: PageProps<"/[locale]">): Prom
   const data = await getGlobalRanking(locale, FETCH);
   const top = data.items.slice(0, 5).map((it) => it.title);
   return {
+    title: { absolute: `${TITLE[locale].home} — ${SITE_NAME}` },
     description: top.length ? DICT[locale].metaHome(top) : undefined,
     alternates: {
       canonical: `/${locale}`,

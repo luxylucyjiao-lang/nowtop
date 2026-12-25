@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { REGION_CODES, getRegion } from "@/config/countries";
-import { CountryView, countryTopTitles } from "@/components/CountryView";
+import { CountryView, countryMeta } from "@/components/CountryView";
 import { RegionTabs } from "@/components/RegionTabs";
-import { DICT, hasLocale, type Locale } from "@/lib/i18n";
+import { hasLocale, type Locale } from "@/lib/i18n";
 import { languages } from "@/lib/seo";
 
 type Props = PageProps<"/[locale]/country/[code]">;
@@ -17,10 +17,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const c = getRegion(code);
   if (!c || !hasLocale(locale)) return { robots: { index: false } };
   const path = (l: string) => `/${l}/country/${code}`;
-  const top = await countryTopTitles(c.code, locale);
   return {
-    title: DICT[locale].countryHeading(c.name[locale]),
-    description: top.length ? DICT[locale].metaCountry(c.name[locale], top) : undefined,
+    ...(await countryMeta(locale, c.code)),
     alternates: { canonical: path(locale), languages: languages((l) => path(l)) },
   };
 }

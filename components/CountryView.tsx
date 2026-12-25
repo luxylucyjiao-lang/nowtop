@@ -1,7 +1,7 @@
 import Link from "@/components/Link";
 import { CategoryFilter } from "@/components/CategoryFilter";
 import { CATEGORY_PAGES, Chips } from "@/components/Chips";
-import { TRENDING, getRegion, portalsFor, type Portal } from "@/config/countries";
+import { TRENDING, getRegion, portalsFor, sourcesFor, type Portal } from "@/config/countries";
 import { LIMITS } from "@/config/limits";
 import { SOURCES } from "@/config/sources";
 import { RankList } from "@/components/RankList";
@@ -11,6 +11,7 @@ import { ListMark } from "@/components/BackNav";
 import { DICT, formatDay, formatTime, type Locale } from "@/lib/i18n";
 import { OVERLAP } from "@/lib/overlapText";
 import { countryPath } from "@/lib/paths";
+import { TITLE } from "@/lib/titleText";
 import { TREND, portalName } from "@/lib/trendText";
 
 export { countryPath };
@@ -21,7 +22,22 @@ export function countryHeading(locale: Locale, code: string, source?: Portal) {
   const c = getRegion(code);
   if (!c) return "";
   if (source === TRENDING) return TREND[locale].countryHeading(c.name[locale]);
-  return source ? t.countrySourceHeading(c.name[locale], portalName(source, locale)) : t.countryHeading(c.name[locale]);
+  if (source === "google-trends") return TITLE[locale].googleH1(c.name[locale]);
+  return source ? t.countrySourceHeading(c.name[locale], portalName(source, locale)) : TITLE[locale].countryH1(c.name[locale]);
+}
+
+// 검색 결과에 나오는 제목과 소개 글
+export async function countryMeta(locale: Locale, code: string, source?: Portal): Promise<{ title: string; description?: string }> {
+  const name = getRegion(code)!.name[locale];
+  const heading = countryHeading(locale, code, source);
+  const top = await countryTopTitles(code, locale, source);
+  const used = sourcesFor(code).filter((s) =>
+    source === TRENDING ? SOURCES[s].kind === "trend" : source ? s === source : SOURCES[s].kind === "search",
+  );
+  return {
+    title: source === "google-trends" ? TITLE[locale].google(name) : source ? heading : TITLE[locale].country(name),
+    description: top.length ? TITLE[locale].meta(heading, top, used.map((s) => SOURCES[s].name[locale])) : undefined,
+  };
 }
 
 // 나라별 페이지 본문: 플랫폼(종합 또는 하나). 카테고리는 같은 페이지에서 걸러 본다
@@ -93,8 +109,8 @@ export async function CountryView({
   );
 }
 
-// 페이지 설명(meta description)용 상위 키워드
-export async function countryTopTitles(code: string, locale: Locale, source?: Portal) {
+// 소개 글용 상위 키워드
+async function countryTopTitles(code: string, locale: Locale, source?: Portal) {
   const data = await getCountryRanking(code.toUpperCase(), locale, LIMITS.country, source);
   return data.items.slice(0, 5).map((it) => it.title);
 }

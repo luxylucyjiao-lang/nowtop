@@ -1,10 +1,10 @@
 // AI 호출: Gemini / Groq / Mistral / SambaNova / OpenRouter / Cloudflare / 중국 본토(Zhipu·텐센트 Hunyuan·바이두 Qianfan). 응답은 JSON 문자열. 키는 헤더로만 보낸다.
 // 일시적 오류(혼잡 503, 서버 5xx, 시간 초과)는 같은 모델로 잠시 후 다시 시도한다.
 // 한도 초과(429)는 다시 하지 않고, 그 모델을 잠시 쉬게 한 뒤 바로 다음 모델로 넘어간다.
-import { AI_MODELS } from "../../config/ai";
+import { AI_MODELS, BEST_MODEL } from "../../config/ai";
 import { sleep } from "../lib/http";
 
-type ModelSpec = (typeof AI_MODELS)[number];
+type ModelSpec = (typeof AI_MODELS)[number] | typeof BEST_MODEL;
 
 // transient: 잠깐의 문제라 다음 모델로 넘어가도 됨 / retry: 같은 모델로 잠시 후 다시 해 볼 만함
 // (한도 초과 429는 기다려도 잘 안 풀려서 다시 하지 않고 바로 다음 모델로 넘어간다)
@@ -156,7 +156,7 @@ async function callCompat(ctx: Ctx, provider: CompatProvider, model: string, sys
   return extractJson(typeof text === "string" ? text : JSON.stringify(text));
 }
 
-async function callModel(ctx: Ctx, spec: ModelSpec, system: string, user: string): Promise<string> {
+async function callModel(ctx: Ctx, spec: ModelSpec, system: string, user: string, again = true): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
       return spec.provider === "gemini"
@@ -164,7 +164,7 @@ async function callModel(ctx: Ctx, spec: ModelSpec, system: string, user: string
         : await callCompat(ctx, spec.provider, spec.model, system, user);
     } catch (e) {
       if (e instanceof AiError && /HTTP 429/.test(e.message)) rest(spec.model, e.message);
-      if (!(e instanceof AiError) || !e.retry || attempt >= RETRY_WAITS_MS.length) throw e;
+      if (!(e instanceof AiError) || !e.retry || !again || attempt >= RETRY_WAITS_MS.length) throw e;
       if (remainingOf(ctx) < RETRY_WAITS_MS[attempt] + 10_000) throw e; // 기다릴 시간이 없으면 다음 모델로
       await sleep(RETRY_WAITS_MS[attempt]);
     }
@@ -195,18 +195,18 @@ export async function callJson(
   system: string,
   user: string,
   untilMs?: number,
-  opts: { cnOk?: boolean } = {},
+  opts: { cnOk?: boolean; best?: boolean } = {}, // best: 가장 정확한 모델(하루 20번)부터
 ): Promise<{ model: string; text: string; skipped: string[] }> {
   const ctx: Ctx = { deadline: Math.min(untilMs ?? Infinity, Date.now() + CALL_BUDGET_MS) };
   const errors: string[] = [];
-  for (const spec of (AI_MODELS as readonly ModelSpec[]).filter((s) => hasKey(s.provider) && (opts.cnOk || !CN_PROVIDERS.has(s.provider)))) {
+  for (const spec of [...(opts.best ? [BEST_MODEL] : []), ...AI_MODELS].filter((s) => hasKey(s.provider) && (opts.cnOk || !CN_PROVIDERS.has(s.provider)))) {
     if ((resting.get(spec.model) ?? 0) > Date.now()) continue; // 한도에 걸려 쉬는 중
     if (remainingOf(ctx) < 10_000) {
       errors.push("시간 초과");
       break;
     }
     try {
-      let text = await callModel(ctx, spec, system, user);
+      let text = await callModel(ctx, spec, system, user, spec !== BEST_MODEL);
       try {
         JSON.parse(text);
       } catch (e) {

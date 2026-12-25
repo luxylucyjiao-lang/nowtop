@@ -21,6 +21,7 @@ import { processPendingKeywords } from "./ai/process";
 import { aiReport } from "./ai/providers";
 import { recheckOldTopics, type Recheck } from "./ai/recheck";
 import { checkLabels } from "./ai/label";
+import { fillPicks } from "./ai/newsPick";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
 import type { Bundle } from "../lib/bundle";
@@ -321,9 +322,19 @@ async function main() {
   if (db && !DRY) {
     let bundle: Bundle | null = null;
     try {
-      bundle = { ...(await buildBundle(db, prevBundle)), rechecked };
+      bundle = { ...(await buildBundle(db, prevBundle)), rechecked, picks: prevBundle?.picks };
     } catch (e) {
       console.log(`데이터 파일 만들기 실패: ${e instanceof Error ? e.message : e}`);
+    }
+    // 제목에 검색어가 든 뉴스가 없는 검색어: 받아 둔 뉴스 중 이유가 되는 것을 고른다 (최대 2분)
+    if (bundle && !NO_AI) {
+      try {
+        const p = await fillPicks(bundle, prevBundle?.picks ?? []);
+        bundle.picks = p.picks;
+        if (p.terms) console.log(`::notice title=뉴스 고르기::${p.terms}개 중 ${p.found}개에 뉴스를 붙임 (요청 ${p.asked}번)`);
+      } catch (e) {
+        console.log(`뉴스 고르기 실패: ${e instanceof Error ? e.message : e}`);
+      }
     }
     // 7일 지난 뉴스 링크 지우기 (지금 목록에 있는 검색어의 것은 남긴다). 6시간마다 한 번이면 충분하다
     if (bundle && !AI_ONLY && new Date().getUTCHours() % 6 === 0) {

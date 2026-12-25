@@ -27,6 +27,10 @@ export const AI_MODELS = [
   { provider: "zhipu", model: "glm-4.7-flash" },
 ] as const;
 
+// 제목 확인의 첫 묶음(가장 높은 순위의 검색어)에만 먼저 쓰는 모델. 2026-12-24 시험에서 틀린 제목 22개를 모두 찾았다
+// (가벼운 모델은 16~19개). 무료 한도가 하루 20번뿐이라 수집마다 한 번만 부르고, 막히면 위 순서대로 넘어간다
+export const BEST_MODEL = { provider: "gemini", model: "gemini-3.6-flash" } as const;
+
 export const AI = {
   batchSize: 20, // 한 번 요청에 보내는 키워드 수
   concurrency: 3, // 동시에 보내는 요청 수 (새 키워드 정리)

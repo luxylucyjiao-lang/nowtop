@@ -83,7 +83,7 @@ export async function judgeLabels(items: LabelItem[], until: number): Promise<Ve
   const doubt = new Map<number, LabelItem & Fix>();
   await inBatches(items, until, async (part) => {
     const input = part.map((it) => ({ id: it.id, term: it.term, trendsIn: it.scopes.slice(0, 6), topic: it.topic, news: it.news }));
-    const res = JSON.parse((await callJson(FIRST, JSON.stringify({ items: input }), until)).text) as { items?: Record<string, unknown>[] };
+    const res = JSON.parse((await callJson(FIRST, JSON.stringify({ items: input }), until, { best: part[0] === items[0] })).text) as { items?: Record<string, unknown>[] };
     const byId = new Map((res.items ?? []).map((o) => [Number(o.id), o]));
     for (const it of part) {
       const o = byId.get(it.id);

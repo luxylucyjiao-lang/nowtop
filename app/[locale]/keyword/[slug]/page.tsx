@@ -26,6 +26,7 @@ import { ShareBar } from "@/components/ShareBar";
 import { OriginalSearch, SearchLinks } from "@/components/SearchLinks";
 import { QUICK_COUNTRIES } from "@/components/RegionNav";
 import { getAllSlugs, getPastSlugs, getTopCountries, getTopicDetail } from "@/lib/data";
+import { wikiViews } from "@/lib/wikiText";
 import { DICT, hasLocale, type Locale } from "@/lib/i18n";
 
 type Props = PageProps<"/[locale]/keyword/[slug]">;
@@ -196,6 +197,7 @@ async function Detail({ params }: { params: Props["params"] }) {
                     ? t.searchesIn(getRegion(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.traffic)
                     : t.rankIn(getRegion(a.scope)?.name[locale] ?? a.scope, SOURCES[a.source].name[locale], a.rank)}
                 </Link>
+                {a.wiki && <span className="text-faint"> · {wikiViews(a.wiki, locale)}</span>}
                 {a.foreign && <span className="text-faint"> · {t.foreignNote}</span>}
               </li>
             ))}

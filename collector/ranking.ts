@@ -47,11 +47,14 @@ export async function snapshotPairs(db: SupabaseClient): Promise<Pairs> {
 async function readSnapshotPairs(db: SupabaseClient): Promise<Pairs> {
   const lists = new Map<string, Snap[]>(); // 출처·지역별, 최신순
   const maxGap = new Map<SourceId, number>();
+  const maxAge = new Map<SourceId, number>();
   // 소스마다 따로, 페이지를 나눠 읽는다 (한 번에 1000행까지만 오므로)
   for (const [id, src] of Object.entries(SOURCES) as [SourceId, (typeof SOURCES)[SourceId]][]) {
     if (!src.enabled) continue;
     const maxAgeH = src.intervalHours >= 24 ? 72 : Math.max(6, src.intervalHours * 5);
-    const since = new Date(Date.now() - maxAgeH * 3600e3).toISOString();
+    // 하루 소스는 전날 목록(위키백과 탭의 등락 비교용)도 읽는다. 지금 목록으로 쓰는 것은 maxAgeH 이내뿐이다
+    maxAge.set(id, maxAgeH * 3600e3);
+    const since = new Date(Date.now() - (maxAgeH + (src.intervalHours >= 24 ? 48 : 0)) * 3600e3).toISOString();
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await db
         .from("snapshots")
@@ -77,9 +80,12 @@ async function readSnapshotPairs(db: SupabaseClient): Promise<Pairs> {
   for (const l of lists.values()) {
     const first = l[0];
     const limit = maxGap.get(first.source_id)!;
+    if (Date.now() - t(first) > maxAge.get(first.source_id)!) continue;
     latest.push(first);
     const asOf = l.find((s) => t(s) <= newest - PREV_MIN_GAP_MS);
-    if (asOf && newest - t(asOf) <= limit + PREV_MIN_GAP_MS) previous.push(asOf);
+    // 그때도 지금과 같은 목록이었으면 오래됐어도 함께 넣는다. 빼면 그 목록의 모든 것이 NEW로 보인다
+    // (위키백과는 날짜 기준 시각이라 새 목록이 늦으면 48시간을 넘긴다)
+    if (asOf && (asOf === first || newest - t(asOf) <= limit + PREV_MIN_GAP_MS)) previous.push(asOf);
     const own = l.find((s) => t(first) - t(s) >= PREV_MIN_GAP_MS);
     if (own && t(first) - t(own) <= limit) previousOwn.push(own);
   }

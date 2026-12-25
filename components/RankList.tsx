@@ -5,6 +5,7 @@ import { SOURCES } from "@/config/sources";
 import type { RankItem } from "@/lib/data";
 import { DICT, type Locale } from "@/lib/i18n";
 import { OVERLAP } from "@/lib/overlapText";
+import { wikiDay, wikiViews } from "@/lib/wikiText";
 import { SITE } from "@/lib/seo";
 import { JsonLd } from "./JsonLd";
 
@@ -64,13 +65,14 @@ function Row({
       : item.together
         ? OVERLAP[locale].together(item.together.map((s) => SOURCES[s].name[locale]).join(", "))
         : item.sources?.map((s) => SOURCES[s].name[locale]).join(", "),
+    item.wiki ? wikiViews(item.wiki, locale) : null,
     // 나라 페이지: 다른 나라 검색 목록에도 있는지
     item.elsewhere ? OVERLAP[locale].also(item.elsewhere.top.map((c) => getRegion(c)?.name[locale] ?? c), item.elsewhere.n) : null,
     // 여러 나라 순위에서는 가장 크게 뜬 곳 하나를 보여준다 (예: 미국 구글 트렌드 1위)
     mode === "world" && item.top && topRegion
       ? item.top.traffic
         ? t.topSearches(topRegion.name[locale], SOURCES[item.top.source].name[locale], item.top.traffic)
-        : t.topSource(topRegion.name[locale], SOURCES[item.top.source].name[locale], item.top.rank)
+        : t.topSource(topRegion.name[locale], SOURCES[item.top.source].name[locale], item.top.rank) + (item.top.wiki ? ` (${wikiDay(item.top.wiki.day, locale)})` : "")
       : null,
     item.foreign ? t.foreignNote : null, // 나라 구글 트렌드 탭: 국내 거주 외국인 검색
     categoryName(item.category, locale),

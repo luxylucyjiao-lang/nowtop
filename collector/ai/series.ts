@@ -22,9 +22,49 @@ Rules:
 - When unsure, return null.
 Return JSON {"items":[...]} with one object per input id.`;
 
-type T = { id: number; slug: string; name: string; category: string | null; topic_localizations: { locale: string; summary: string | null }[] | null };
+type T = { id: number; slug: string; name: string; category: string | null; topic_localizations: { locale: string; title: string; summary: string | null }[] | null };
+type Named = { name: string; topic_localizations?: { locale: string; title: string }[] | null };
+
+const flat = (s: string) => s.normalize("NFKC").toLowerCase().replace(/^\s*\.(?=\p{L})/u, "dot ").replace(/\([^)]*\)/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^the /, "");
+const namesOf = (t: Named) => [t.name, ...(t.topic_localizations ?? []).filter((l) => l.locale === "en" || l.locale === "ko").map((l) => l.title)].map(flat).filter(Boolean);
+// 이슈 제목(영어·한국어)에 시리즈 이름이 들어 있을 때만 그 시리즈의 한 편으로 본다.
+// AI는 규칙을 줘도 출연 배우·작가·방송사를 시리즈에 넣는다 (2026-12-25: 연결 48개 중 15개). 검색어는 보지 않는다: 이슈와 다른 이름이 섞여 있다
+export function inSeries(topic: Named, series: Named): boolean {
+  const mine = namesOf(topic);
+  return namesOf(series).some((s) => mine.some((m) => ` ${m} `.includes(` ${s} `) || (/\p{Script=Hangul}/u.test(s) && s.length > 1 && m.includes(s))));
+}
+
+// 규칙에 맞지 않는 기존 연결을 끊는다 (한 번 확인한 이슈라 AI에게 다시 묻지 않는다)
+export async function dropWrongLinks(db: SupabaseClient): Promise<number> {
+  type L = Named & { id: number; category: string | null; parent_id: number };
+  const kids: L[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from("topics").select("id, name, category, parent_id, topic_localizations(locale, title)").not("parent_id", "is", null).order("id").range(from, from + 999);
+    if (error) throw new Error(`시리즈 연결 조회 실패: ${error.message}`);
+    kids.push(...((data ?? []) as unknown as L[]));
+    if (!data || data.length < 1000) break;
+  }
+  const parents = new Map<number, L>();
+  const ids = [...new Set(kids.map((k) => k.parent_id))];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await db.from("topics").select("id, name, category, parent_id, topic_localizations(locale, title)").in("id", ids.slice(i, i + 200));
+    if (error) throw new Error(`시리즈 조회 실패: ${error.message}`);
+    for (const p of (data ?? []) as unknown as L[]) parents.set(p.id, p);
+  }
+  const wrong = kids.filter((k) => {
+    const p = parents.get(k.parent_id);
+    return p && !(CATEGORIES.includes(p.category ?? "") && inSeries(k, p));
+  });
+  for (let i = 0; i < wrong.length; i += 200) {
+    const { error } = await db.from("topics").update({ parent_id: null, series_checked: true }).in("id", wrong.slice(i, i + 200).map((k) => k.id));
+    if (error) throw new Error(`시리즈 연결 끊기 실패: ${error.message}`);
+  }
+  for (const k of wrong) console.log(`  시리즈 연결 끊음: ${k.name} ✕ ${parents.get(k.parent_id)!.name}`);
+  return wrong.length;
+}
 
 export async function assignSeries(db: SupabaseClient): Promise<{ checked: number; linked: number; model?: string }> {
+  await dropWrongLinks(db);
   const snaps = await latestSnapshots(db);
   const rows = await latestShownItems(db, snaps);
   const ids = [...new Set(rows.map((r) => r.keywords?.topic_id).filter((x): x is number => !!x))];
@@ -34,7 +74,7 @@ export async function assignSeries(db: SupabaseClient): Promise<{ checked: numbe
     const part = ids.slice(i, i + 200);
     const { data, error } = await db
       .from("topics")
-      .select("id, slug, name, category, topic_localizations(locale, summary)")
+      .select("id, slug, name, category, topic_localizations(locale, title, summary)")
       .in("id", part)
       .in("category", CATEGORIES)
       .eq("series_checked", false)
@@ -70,8 +110,11 @@ export async function assignSeries(db: SupabaseClient): Promise<{ checked: numbe
     const slug = toSlug(series);
     if (!series || !slug || slug === t.slug) continue;
     // 같은 이름의 이슈가 있으면 그것을 시리즈로 (단, 그것이 다른 시리즈의 하위면 쓰지 않는다)
-    const { data: found } = await db.from("topics").select("id, parent_id").eq("slug", slug).maybeSingle();
+    const { data: found } = await db.from("topics").select("id, name, category, parent_id, topic_localizations(locale, title)").eq("slug", slug).maybeSingle();
     let parentId: number | null = null;
+    // 제목에 시리즈 이름이 없거나, 이름만 같은 다른 것(영화·게임이 아닌 이슈)이면 잇지 않는다
+    if (!inSeries(t, found ?? { name: series, topic_localizations: typeof it.ko === "string" ? [{ locale: "ko", title: it.ko }] : [] })) continue;
+    if (found && !CATEGORIES.includes(found.category ?? "")) continue;
     if (found) parentId = found.parent_id ? null : found.id;
     else {
       const { data: made, error } = await db

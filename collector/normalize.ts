@@ -9,7 +9,8 @@ export function joinCjkSpaces(text: string): string {
 }
 
 export function toSlug(text: string): string {
-  return joinCjkSpaces(text.normalize("NFKC"))
+  // 점으로 시작하는 이름(".xxx" 같은 인터넷 주소)은 점이 없는 이름("XXX" 영화)과 다른 것이다
+  return joinCjkSpaces(text.normalize("NFKC").trim().replace(/^\.(?=\p{L})/u, "dot-"))
     .toLowerCase()
     .replace(/(^|[\s_])(vs\.?|v\.)(?=[\s_]|$)/g, "$1") // "A vs B" = "A – B" = "A - B"
     .replace(/[\s_]+/g, "-")

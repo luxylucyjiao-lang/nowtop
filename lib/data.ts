@@ -1,6 +1,7 @@
 // 화면용 데이터 읽기: 데이터 파일(lib/bundle.ts) 하나만 읽는다. 페이지를 만드는 동안 같은 계산은 한 번만 한다.
 import { ALWAYS_DAYS, alwaysOnFrom, foreignOf, foreignRows, rowId, rowsOfKind, sortWorld, worldAggregate, rollUpSeries, type LatestItem, type SeriesInfo, type Snap, type WorldAgg } from "@/collector/ranking";
 import { ownHeadline, tidy, type Headline } from "@/lib/headline";
+import type { WikiViews } from "@/lib/wikiText";
 import { loadBundle, rowsFor, seriesFrom, type BundleIndex } from "@/lib/bundle";
 import { COUNTRIES, TRENDING, continentOf, type Continent, type Portal } from "@/config/countries";
 import { SOURCE_IDS, SOURCES, isSearch, isTrend, isYoutube, type SourceId } from "@/config/sources";
@@ -89,6 +90,7 @@ export type RankItem = {
   bestRank?: number; // 이번에 순위에 머문 동안의 최고 순위
   since?: string; // 이번에 순위에 들어온 시각 (계속 머문 시작점)
   top?: TopAppearance; // 가장 점수를 많이 준 목록 (예: 미국 구글 트렌드 1위)
+  wiki?: WikiViews; // 나라 페이지: 위키백과에 뜬 날짜와 조회수
   foreign?: boolean; // 나라 구글 트렌드 탭: 국내 거주 외국인 검색으로 보임
   together?: SourceId[]; // 나라 페이지: 그 나라에서 함께 뜬 출처 (두 곳 이상일 때만. 트렌드 출처는 표시만 하고 점수에는 넣지 않는다)
   elsewhere?: { top: string[]; n: number }; // 나라 페이지: 검색 목록에 같은 이슈가 있는 다른 나라 (대표 2곳, 전체 수)
@@ -103,7 +105,10 @@ const countOf = (t?: string | null) => {
 };
 // 검색 수 표시는 구글 트렌드만 (위키백과·유튜브의 traffic 칸은 조회수라 뜻이 다르다)
 const trendsTraffic = (source: SourceId, traffic: string | null) => (source === "google-trends" && traffic ? traffic : null);
-export type TopAppearance = { scope: string; source: SourceId; rank: number; traffic?: string | null };
+// 위키백과: 며칠 기록이고 몇 번 봤는지 (lib/wikiText.ts)
+const viewsOf = (s: Snap, traffic: string | null): WikiViews | undefined =>
+  s.source_id === "wikipedia" && Number(traffic) > 0 ? { day: s.collected_at, views: Number(traffic) } : undefined;
+export type TopAppearance = { scope: string; source: SourceId; rank: number; traffic?: string | null; wiki?: WikiViews };
 
 // 대표 출처를 고를 때, 목록 점수가 비슷하면(가장 높은 점수의 75% 이상) 큰 시장을 먼저 보여준다
 // (검색 이용자 수가 많은 순으로 대략 정함. 목록에 없는 곳은 맨 뒤)
@@ -124,7 +129,7 @@ function topAppearances(snaps: Map<number, Snap>, rows: LatestItem[]) {
     if (s <= 0) continue;
     const key = r.keywords?.topic_id ? `t${r.keywords.topic_id}` : `k${r.keyword_id}`;
     const list = all.get(key) ?? [];
-    list.push({ scope: snap.scope, source: snap.source_id, rank: r.rank, traffic: trendsTraffic(snap.source_id, r.traffic), s });
+    list.push({ scope: snap.scope, source: snap.source_id, rank: r.rank, traffic: trendsTraffic(snap.source_id, r.traffic), wiki: viewsOf(snap, r.traffic), s });
     all.set(key, list);
   }
   const best = new Map<string, TopAppearance & { s: number }>();
@@ -143,7 +148,7 @@ function topAppearances(snaps: Map<number, Snap>, rows: LatestItem[]) {
   }
   return best;
 }
-const plainTop = (a?: TopAppearance & { s: number }) => (a ? { scope: a.scope, source: a.source, rank: a.rank, traffic: a.traffic } : undefined);
+const plainTop = (a?: TopAppearance & { s: number }) => (a ? { scope: a.scope, source: a.source, rank: a.rank, traffic: a.traffic, wiki: a.wiki } : undefined);
 
 // 이슈별 대표 원래 검색어: 실제 검색어 중 가장 많은 나라에서 쓰인 것 (같으면 점수가 높은 것).
 // 유튜브 영상 제목은 검색어가 아니라서 목록에는 쓰지 않는다 (나라 페이지·상세 페이지에는 그대로 보임)
@@ -503,7 +508,7 @@ export const getCountryRanking = once(async (
   if (!snaps.size) return { collectedAt: null, items: [] as RankItem[], available, categories: [] as string[], only: [] as OnlyItem[] };
 
   // chart: 애플 뮤직 차트에 나온 그 나라 공식 표기 (곡명 — 아티스트)
-  type G = { key: string; score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId>; chart?: string; foreign: boolean };
+  type G = { key: string; score: number; best: number; keyword: KeywordRow; topicId: number | null; sources: Set<SourceId>; chart?: string; foreign: boolean; wiki?: WikiViews };
   // 국내 거주 외국인 검색: 종합에서는 빼고, 구글 트렌드 탭에서는 표시를 붙여 그대로 보여 준다
   const foreign = new Set(await foreignEntries());
   const scoreOf = async (from: Map<number, Snap>) => {
@@ -525,6 +530,8 @@ export const getCountryRanking = once(async (
         g.keyword = k;
       }
       g.sources.add(src);
+      const w = viewsOf(from.get(r.snapshot_id)!, r.traffic);
+      if (w && w.views > (g.wiki?.views ?? 0)) g.wiki = w;
       const ex = (r.extra ?? {}) as { song?: unknown; artist?: unknown };
       if (src === "apple-music" && !g.chart && typeof ex.song === "string" && typeof ex.artist === "string") g.chart = `${ex.song} — ${ex.artist}`;
       groups.set(key, g);
@@ -587,6 +594,7 @@ export const getCountryRanking = once(async (
       headline,
       change: rankChange(g.key, i + 1, prevRank),
       foreign: g.foreign || undefined,
+      wiki: g.wiki,
       together: together.length >= 2 ? together : undefined,
       elsewhere: others.length ? { top: others.slice(0, 2), n: others.length } : undefined,
     };
@@ -607,7 +615,7 @@ export const getCountryRanking = once(async (
 });
 
 // traffic: 구글 트렌드의 대략적인 검색 수, foreign: 국내 거주 외국인 검색으로 보임 (그 나라 수에는 세지 않는다)
-export type Appearance = { scope: string; source: SourceId; rank: number; traffic?: string | null; foreign?: boolean };
+export type Appearance = { scope: string; source: SourceId; rank: number; traffic?: string | null; foreign?: boolean; wiki?: WikiViews };
 export type NewsItem = { title: string; publisher: string | null; url: string };
 
 // 이슈 상세의 바탕: 이슈·검색어·시리즈·뉴스
@@ -677,7 +685,7 @@ export const getTopicDetail = once(async (slug: string, locale: Locale) => {
       const key = `${s.source_id}|${s.scope}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      appearances.push({ scope: s.scope, source: s.source_id, rank: r.rank, traffic: trendsTraffic(s.source_id, r.traffic), foreign: foreign.has(rowId(r)) || undefined });
+      appearances.push({ scope: s.scope, source: s.source_id, rank: r.rank, traffic: trendsTraffic(s.source_id, r.traffic), foreign: foreign.has(rowId(r)) || undefined, wiki: viewsOf(s, r.traffic) });
       hits.push({ scope: s.scope, source: s.source_id, rank: r.rank, url: r.url, project: r.extra.project ?? null, term: ix.keyword.get(r.keyword_id)?.text ?? "" });
     }
     const order = (a: { rank: number; source: SourceId }, b: { rank: number; source: SourceId }) =>

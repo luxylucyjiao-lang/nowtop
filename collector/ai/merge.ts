@@ -12,8 +12,8 @@ For each group pick "keep": the id whose name is the best general name. Return J
 
 // 띄어쓰기·문장부호만 다른 이름 (예: "범죄도시5" / "범죄도시 5")
 // 경기 이름은 팀 순서가 바뀌어도 같은 이름으로 본다 ("A vs B" = "B vs A")
-const normName = (s: string) => {
-  const n = (x: string) => x.toLowerCase().normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "");
+export const normName = (s: string) => {
+  const n = (x: string) => x.toLowerCase().normalize("NFKC").trim().replace(/^\.(?=\p{L})/u, "dot").replace(/[\s\p{P}\p{S}]/gu, "");
   const sides = s.split(/\s+(?:vs\.?|v|대|対|对|พบ)\s+/i);
   return sides.length === 2 ? sides.map(n).sort().join("vs") : n(s);
 };

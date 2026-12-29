@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import * as a0 from "../collector/weekly";
 import * as b0 from "../lib/weekly";
-const { sumWeek, choose, isList, stale, missing, oldDeath, parentOf } = ((a0 as { default?: typeof a0 }).default ?? a0) as typeof a0;
+const { sumWeek, choose, isList, stale, missing, oldDeath, parentOf, isBroad } = ((a0 as { default?: typeof a0 }).default ?? a0) as typeof a0;
 const { lastWeek } = ((b0 as { default?: typeof b0 }).default ?? b0) as typeof b0;
 assert.equal(lastWeek(Date.parse("2026-12-28T00:20:00Z")), "2026-12-21");
 assert.equal(lastWeek(Date.parse("2026-12-27T23:59:00Z")), "2026-12-14");
@@ -29,6 +29,7 @@ assert.deepEqual(r.issues[0].under.map((u) => u.id), [3]);
 assert.deepEqual(r.sports.map((i) => i.id), [6]);
 assert.ok(isList("Deaths in 2026") && !isList("Death Stranding"));
 assert.ok(stale("경기 예정") && stale("Upcoming final") && !stale("48시간 휴전 종료"));
+assert.ok(isBroad("Weather") && isBroad("TV series") && !isBroad("Weather in Austria") && !isBroad("King") && !isBroad("The Music Man"));
 assert.ok(oldDeath("2018년 별세", "2026-12-21") && oldDeath("Dies in 2018", "2026-12-21") && !oldDeath("96세로 별세", "2026-12-21") && !oldDeath("2018 World Cup star", "2026-12-21"));
 const clint = c(1, "entertainment", "Clint Eastwood", "Dies at 96");
 const kid = (texts: string[]) => ({ ...c(9, "entertainment", "Scott Eastwood", ""), texts });

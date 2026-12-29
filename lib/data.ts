@@ -7,7 +7,7 @@ import { COUNTRIES, TRENDING, continentOf, type Continent, type Portal } from "@
 import { SOURCE_IDS, SOURCES, isSearch, isTrend, isYoutube, type SourceId } from "@/config/sources";
 import { CATEGORY_POWER, WORLD_POWER, itemScore } from "@/lib/scoring";
 import type { Locale } from "@/lib/i18n";
-import { LINK_DAYS, weekEnd, type WeekTopic } from "@/lib/weekly";
+import type { WeekTopic } from "@/lib/weekly";
 
 // 페이지 수천 개가 같은 계산을 반복하지 않게, 같은 값으로 부르면 앞의 결과를 돌려준다
 function once<A extends unknown[], R>(fn: (...a: A) => Promise<R>): (...a: A) => Promise<R> {
@@ -428,6 +428,11 @@ export async function getAllSlugs(): Promise<string[]> {
   }
   const past = new Set(await getPastSlugs());
   for (const t of ix.b.topics) if ((t.parent_id || ix.childrenOf.has(t.id)) && !past.has(t.slug)) out.add(t.slug); // 시리즈와 그 하위 항목 (서로 링크한다)
+  // 순위에 올랐던 이슈인데 지난 회차 목록에만 남은 것: 보관함으로 가기 전까지 페이지가 비지 않게 한다
+  for (const k of ix.b.keywords) {
+    const t = k.topic_id && !k.is_sensitive ? ix.topic.get(k.topic_id) : undefined;
+    if (t && ix.everRanked.has(t.id) && !past.has(t.slug)) out.add(t.slug);
+  }
   out.delete("");
   return [...out];
 }
@@ -732,10 +737,9 @@ export type WeekViewItem = WeekViewTopic & { tagline: string; category: string |
 export type WeekView = { week: string; issues: WeekViewItem[]; sports: WeekViewItem[] };
 export const getWeeks = once(async (locale: Locale): Promise<WeekView[]> => {
   const ix = await loadBundle();
-  const shown = new Set(await getAllSlugs());
+  const shown = new Set([...(await getAllSlugs()), ...(await getPastSlugs())]);
   return (ix.b.weekly ?? []).map((w) => {
-    const recent = Date.parse(ix.b.generatedAt) < weekEnd(w.week) + LINK_DAYS * 86400e3;
-    const topic = (t: WeekTopic): WeekViewTopic => ({ id: t.id, slug: t.slug && (recent || shown.has(t.slug)) ? t.slug : null, title: t.loc[locale]?.title ?? t.loc.en!.title });
+    const topic = (t: WeekTopic): WeekViewTopic => ({ id: t.id, slug: t.slug && (t.page || shown.has(t.slug)) ? t.slug : null, title: t.loc[locale]?.title ?? t.loc.en!.title });
     const items = (list: typeof w.issues) =>
       list.map((i) => ({ ...topic(i), tagline: i.loc[locale]?.tagline || i.loc.en?.tagline || "", category: i.category, countries: i.countries, hours: i.hours, under: i.under.map(topic) }));
     return { week: w.week, issues: items(w.issues), sports: items(w.sports) };

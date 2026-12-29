@@ -2,7 +2,7 @@
 import type { Locale } from "../config/limits";
 
 export type WeekLoc = { title: string; tagline: string };
-export type WeekTopic = { id: number; slug: string | null; loc: Partial<Record<Locale, WeekLoc>> }; // slug null: 이슈가 다른 것에 합쳐져 페이지가 없다
+export type WeekTopic = { id: number; slug: string | null; loc: Partial<Record<Locale, WeekLoc>>; page?: boolean }; // slug null: 이슈가 다른 것에 합쳐져 페이지가 없다. page: 순위에서 내려갔지만 보관한 페이지가 있다
 export type WeekItem = WeekTopic & {
   category: string | null;
   countries: number; // 가장 많을 때 뜬 나라 수
@@ -20,5 +20,3 @@ export function lastWeek(now: number): string {
   const sinceMonday = (new Date(today).getUTCDay() + 6) % 7;
   return new Date(today - (sinceMonday + 7) * DAY).toISOString().slice(0, 10);
 }
-// 순위에서 내려간 이슈의 페이지는 30일 뒤 사라진다. 그 전에 링크를 뗀다
-export const LINK_DAYS = 24;

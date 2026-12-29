@@ -4,12 +4,14 @@
 //  - 다른 이슈 때문에 함께 뜬 것(고인의 출연작·가족)은 그 이슈 아래에 붙인다
 //  - 이름과 문구는 그때 것으로 얼려 둔다. 빠진 번역만 며칠 동안 채운다
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { AwsClient } from "aws4fetch";
 import { LOCALES, type Locale } from "../config/limits";
 import { lastWeek, weekEnd, weekStart, type Week, type WeekItem, type WeekLoc, type WeekTopic } from "../lib/weekly";
 import { accuses, checkClaims } from "./ai/accuse";
 import { deathIsOwn, saysDeath } from "./ai/death";
 import { unsupportedNumber } from "./ai/numbers";
 import { mapLimit } from "./ai/evidence";
+import { BUCKET } from "./bundle";
 import { callJson } from "./ai/providers";
 import { evidenceFor } from "./ai/tagline";
 
@@ -61,6 +63,9 @@ export const stale = (tagline: string) => RELATIVE.test(tagline);
 export const oldDeath = (tagline: string, week: string) => saysDeath(tagline) && (tagline.match(/\b(?:19|20)\d\d/g) ?? []).some((y) => y !== week.slice(0, 4));
 // 이슈가 아니라 명단인 위키백과 문서
 export const isList = (enTitle: string) => /^(deaths in|list of|lists of|index of)\b/i.test(enTitle.trim());
+// 한 가지 이슈가 아니라 넓은 말: 이번 주 뉴스 아무거나 이유로 붙기 쉬워서 AI에게 묻지 않고 뺀다 ("TV 시리즈: 해리포터 방영", "날씨: 머틀비치 폭우")
+const BROAD = /^(the )?(weather( forecast)?|(tv|television|web) (series|shows?|programs?)|series|news|breaking news|films?|movies?|cinema|music|songs?|albums?|video games?|games?|sports?|football|soccer|basketball|cricket|baseball|tennis|live scores?|lottery|lotto|horoscopes?|translate|translation|maps?|calendar|holidays?|public holidays?|artificial intelligence|ai|gold price|stock market|currency)$/i;
+export const isBroad = (enTitle: string) => BROAD.test(enTitle.trim());
 
 // 딸린 이슈: 설명이나 백과사전 첫 문단, 또는 뉴스 제목 셋 중 하나 이상에 더 높은 순위의 이름이 나오면 그 아래로 (연예·음악끼리만. 정치인 이름은 온갖 이슈의 설명에 나온다)
 const NESTABLE = new Set(["entertainment", "music", "lifestyle", "other"]);
@@ -98,7 +103,7 @@ async function explain(list: Cand[], week: string, until: number) {
     week: [week, new Date(weekEnd(week) - 1).toISOString().slice(0, 10)],
     topics: list.map((c) => ({ id: c.id, name: c.loc.en!.title, summary: c.loc.en!.summary, evidence: facts.get(c.id)!.map((s) => s.slice(0, 160)) })),
   };
-  const res = JSON.parse((await callJson(REASON, JSON.stringify(input), until, { best: true })).text) as { items?: Record<string, unknown>[] };
+  const res = JSON.parse((await callJson(REASON, JSON.stringify(input), until, { best: true, strict: true })).text) as { items?: Record<string, unknown>[] };
   const claims: { c: Cand; name: string; phrase: string; facts: string[] }[] = [];
   for (const o of res.items ?? []) {
     const c = list.find((x) => x.id === Number(o.id));
@@ -153,7 +158,7 @@ const LANG: Record<Locale, string> = { en: "English", ko: "Korean", ja: "Japanes
 export const missing = (t: WeekTopic): Locale[] => LOCALES.filter((l) => !t.loc[l]?.title || (!!t.loc.en?.tagline && !t.loc[l]!.tagline));
 
 // 빠진 언어의 이름·문구를 채운다. 모두 채워졌으면 true
-async function translate(w: Pick<Week, "issues" | "sports">, until: number): Promise<boolean> {
+export async function translate(w: Pick<Week, "issues" | "sports">, until: number): Promise<boolean> {
   const all: WeekTopic[] = [...w.issues, ...w.sports].flatMap((i) => [i, ...i.under]);
   const todo = all.filter((t) => missing(t).length);
   for (let i = 0; i < todo.length && Date.now() < until - 20_000; i += 8) {
@@ -211,7 +216,7 @@ async function candidates(db: SupabaseClient, week: string): Promise<Cand[]> {
     if (!m) continue; // 민감한 검색어는 종합 순위에 이미 없다 (topics.is_sensitive 는 옛 검색어 때문에 켜진 채 남아 있기도 해서 보지 않는다)
     const loc: Cand["loc"] = {};
     for (const l of locs.data) if (l.topic_id === t.id) loc[l.locale as Locale] = { title: l.title, summary: l.summary ?? "", tagline: l.tagline ?? "" };
-    if (!loc.en || isList(loc.en.title)) continue;
+    if (!loc.en || isList(loc.en.title) || isBroad(loc.en.title)) continue;
     if ([loc.en.tagline, loc.ko?.tagline ?? ""].some((x) => stale(x) || oldDeath(x, week))) for (const l of LOCALES) if (loc[l]) loc[l]!.tagline = "";
     out.push({ ...t, slug: m.slug, category: m.category, loc });
   }
@@ -275,4 +280,20 @@ export async function readWeeks(db: SupabaseClient): Promise<Week[]> {
   }
   for (const t of topics) t.slug = slugs.get(t.id) ?? null;
   return weeks;
+}
+
+// 순위에서 내려간 이슈의 페이지가 보관함(R2 past/, 30일)에 정말 있는지 본다. 없으면 화면에서 링크를 달지 않는다
+export async function markPages(weeks: Week[], inBundle: Set<number>, now = Date.now()): Promise<void> {
+  const [account, accessKeyId, secretAccessKey] = ["CLOUDFLARE_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"].map((k) => process.env[k]?.trim());
+  if (!account || !accessKeyId || !secretAccessKey) return;
+  const r2 = new AwsClient({ accessKeyId, secretAccessKey, service: "s3", region: "auto" });
+  const topics = weeks
+    .filter((w) => now < weekEnd(w.week) + 40 * 86400e3)
+    .flatMap((w) => [...w.issues, ...w.sports].flatMap((i): WeekTopic[] => [i, ...i.under]))
+    .filter((t) => t.slug && !inBundle.has(t.id));
+  await mapLimit(topics, 8, async (t) => {
+    const url = `https://${account}.r2.cloudflarestorage.com/${BUCKET}/past/ko/keyword/${encodeURIComponent(t.slug!)}`;
+    const res = await r2.fetch(url, { method: "HEAD", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (res?.ok) t.page = true;
+  });
 }

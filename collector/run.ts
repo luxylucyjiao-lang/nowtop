@@ -25,7 +25,7 @@ import { fillPicks } from "./ai/newsPick";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
 import type { Bundle } from "../lib/bundle";
-import { readWeeks, updateWeekly } from "./weekly";
+import { markPages, readWeeks, updateWeekly } from "./weekly";
 import { computeGlobalRanking, enableItemMemo } from "./ranking";
 import { buildBundle, previousBundle, seedFromBundle, uploadBundle } from "./bundle";
 import { saveDatabase, usesDbFile } from "./dbfile";
@@ -341,6 +341,7 @@ async function main() {
       console.log(e instanceof Error ? e.message : e);
       return prevBundle?.weekly;
     });
+    if (bundle?.weekly) await markPages(bundle.weekly, new Set(bundle.topics.map((t) => t.id)));
     // 제목에 검색어가 든 뉴스가 없는 검색어: 받아 둔 뉴스 중 이유가 되는 것을 고른다 (최대 2분)
     if (bundle && !NO_AI) {
       try {

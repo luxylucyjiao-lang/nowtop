@@ -177,12 +177,13 @@ export const POLITICS = "politics-society";
 
 // 모델마다 성공한 횟수와 실패 이유 (실행이 끝날 때 한 줄로 남긴다)
 const outcomes = new Map<string, { ok: number; bad: Map<string, number> }>();
+// 기록은 공개 저장소에 남으므로 계정 번호처럼 보이는 것은 가린다
+const masked = (text: string) => text.replace(/\b(org|user|acct|proj|key|sk|gsk)[-_][\w-]+/gi, "$1_…").replace(/\b[0-9a-f]{16,}\b|\b\d{9,}\b/gi, "…").replace(/\S+@\S+/g, "…");
 function note(model: string, error?: string) {
   const o = outcomes.get(model) ?? { ok: 0, bad: new Map<string, number>() };
   outcomes.set(model, o);
   if (error === undefined) return void o.ok++;
-  // 기록은 공개 저장소에 남으므로 계정 번호처럼 보이는 것은 가린다
-  const why = error.replace(/\b(org|user|acct|proj|key|sk|gsk)[-_][\w-]+/gi, "$1_…").replace(/\b[0-9a-f]{16,}\b|\b\d{9,}\b/gi, "…").replace(/\S+@\S+/g, "…").replace(/\s+/g, " ").slice(0, 160);
+  const why = masked(error).replace(/\s+/g, " ").slice(0, 160);
   o.bad.set(why, (o.bad.get(why) ?? 0) + 1);
 }
 export function aiReport(): string {
@@ -195,11 +196,11 @@ export async function callJson(
   system: string,
   user: string,
   untilMs?: number,
-  opts: { cnOk?: boolean; best?: boolean } = {}, // best: 가장 정확한 모델(하루 20번)부터
+  opts: { cnOk?: boolean; best?: boolean; strict?: boolean } = {}, // best: 가장 정확한 모델(하루 20번)부터. strict: 예비 모델로 넘어가지 않는다 (Gemini만)
 ): Promise<{ model: string; text: string; skipped: string[] }> {
   const ctx: Ctx = { deadline: Math.min(untilMs ?? Infinity, Date.now() + CALL_BUDGET_MS) };
   const errors: string[] = [];
-  for (const spec of [...(opts.best ? [BEST_MODEL] : []), ...AI_MODELS].filter((s) => hasKey(s.provider) && (opts.cnOk || !CN_PROVIDERS.has(s.provider)))) {
+  for (const spec of [...(opts.best ? [BEST_MODEL] : []), ...AI_MODELS].filter((s) => hasKey(s.provider) && (!opts.strict || s.provider === "gemini") && (opts.cnOk || !CN_PROVIDERS.has(s.provider)))) {
     if ((resting.get(spec.model) ?? 0) > Date.now()) continue; // 한도에 걸려 쉬는 중
     if (remainingOf(ctx) < 10_000) {
       errors.push("시간 초과");
@@ -222,7 +223,7 @@ export async function callJson(
       return { model: spec.model, text, skipped: errors };
     } catch (e) {
       note(spec.model, e instanceof Error ? e.message : String(e));
-      errors.push(`${spec.model}: ${e instanceof Error ? e.message : String(e)}`);
+      errors.push(masked(`${spec.model}: ${e instanceof Error ? e.message : String(e)}`));
     }
   }
   throw new Error(`모든 AI 모델 실패 — ${errors.join(" / ")}`);

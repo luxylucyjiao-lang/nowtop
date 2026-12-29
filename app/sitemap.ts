@@ -4,7 +4,7 @@ import type { MetadataRoute } from "next";
 import { CATEGORY_PAGES } from "@/components/Chips";
 import { REGION_CODES, portalsFor } from "@/config/countries";
 import { LOCALES } from "@/config/limits";
-import { getLatestComputedAt, getTopSlugs } from "@/lib/data";
+import { getLatestComputedAt, getTopSlugs, getWeeks } from "@/lib/data";
 import { SITE, languages } from "@/lib/seo";
 
 export const dynamic = "force-static";
@@ -12,9 +12,12 @@ export const dynamic = "force-static";
 const TOP_TOPICS = 200;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const paths: { path: string; freq: "hourly" | "monthly"; priority: number }[] = [
+  const weeks = await getWeeks("en");
+  const paths: { path: string; freq: "hourly" | "weekly" | "monthly"; priority: number }[] = [
     { path: "", freq: "hourly", priority: 1 },
     { path: "/trending", freq: "hourly", priority: 0.8 },
+    ...(weeks.length ? [{ path: "/weekly", freq: "weekly" as const, priority: 0.7 }] : []),
+    ...weeks.map((w) => ({ path: `/weekly/${w.week}`, freq: "monthly" as const, priority: 0.5 })),
     { path: "/trending/music", freq: "hourly", priority: 0.6 },
     ...["asia-oceania", "americas", "europe", "mea"].map((c) => ({ path: `/region/${c}`, freq: "hourly" as const, priority: 0.6 })),
     { path: "/country", freq: "monthly", priority: 0.3 },

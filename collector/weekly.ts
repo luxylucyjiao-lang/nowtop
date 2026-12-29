@@ -19,6 +19,7 @@ const POOL = { issues: 30, sports: 12 }; // 빼거나 묶을 것을 생각해 �
 const MAX_GAP_H = 6;
 const WAIT_AI_MS = 48 * 3600e3; // AI 한도가 끝나 있으면 이때까지 기다렸다가 올린다
 const CLOSE_MS = 3 * 86400e3; // 번역을 채우는 기간
+const MAX_TRIES = 6; // 끝내 채워지지 않는 번역 때문에 AI를 매시간 부르지 않게
 const PAGE = 1000;
 
 export type RankRow = { computed_at: string; topic_id: number | null; score: number; country_count: number };
@@ -159,8 +160,8 @@ async function translate(w: Pick<Week, "issues" | "sports">, until: number): Pro
     const batch = todo.slice(i, i + 8);
     const langs = [...new Set(batch.flatMap(missing))];
     const system = `Translate topic names and very short headline phrases for a trending-topics website into: ${langs.map((l) => `"${l}" (${LANG[l]})`).join(", ")}.
-"title": the name as that language's media write it (official local title, usual local spelling). If unsure keep the English name. Keep "vs". "tagline": translate the phrase faithfully, headline style, at most 36 characters (Japanese, Chinese: 16; Korean: 18); "" if it is "". Never repeat the name in it.
-Return JSON {"items":[{"id":1, ${langs.map((l) => `"${l}":{"title":"","tagline":""}`).join(", ")}}]} with every id.`;
+"title": the name as that language's media write it (official local title, usual local spelling). If unsure keep the English name. Keep "vs". "tagline": translate the phrase faithfully, headline style, at most 36 characters (Japanese, Chinese: 16; Korean: 18). Never repeat the name in it. Every topic whose input tagline is not empty must have a translated tagline in every language.
+Return JSON {"items":[{"id":1, ${langs.map((l) => `"${l}":{"title":"...","tagline":"..."}`).join(", ")}}]} with every id.`;
     try {
       const res = JSON.parse((await callJson(system, JSON.stringify({ topics: batch.map((t) => ({ id: t.id, ...t.loc.en })) }), until)).text) as { items?: Record<string, unknown>[] };
       for (const o of res.items ?? []) {
@@ -231,7 +232,7 @@ export async function updateWeekly(db: SupabaseClient, now = Date.now()): Promis
   if (error) throw new Error(`주간 정리 조회 실패: ${error.message}`);
   if (row?.closed) return null;
   const until = Date.now() + 2 * 60_000;
-  let w = row?.data as Pick<Week, "issues" | "sports"> | undefined;
+  let w = row?.data as (Pick<Week, "issues" | "sports"> & { tries?: number }) | undefined;
   if (!w) {
     const cands = await candidates(db, week);
     if (!cands.length) return null;
@@ -252,7 +253,8 @@ export async function updateWeekly(db: SupabaseClient, now = Date.now()): Promis
     if (w.issues.length < 3) return `${week}: 이유가 분명한 이슈가 ${w.issues.length}개뿐이라 만들지 않음`;
   }
   const full = await translate(w, until);
-  const closed = full || now > weekEnd(week) + CLOSE_MS;
+  w.tries = (w.tries ?? 0) + 1;
+  const closed = full || w.tries >= MAX_TRIES || now > weekEnd(week) + CLOSE_MS;
   const saved = await db.from("weekly").upsert({ week, data: w, closed }, { onConflict: "week" });
   if (saved.error) throw new Error(`주간 정리 저장 실패: ${saved.error.message}`);
   return `${week}: 이슈 ${w.issues.length}개, 스포츠 ${w.sports.length}개${full ? "" : ", 번역은 이어서"}`;
@@ -262,7 +264,7 @@ export async function updateWeekly(db: SupabaseClient, now = Date.now()): Promis
 export async function readWeeks(db: SupabaseClient): Promise<Week[]> {
   const { data, error } = await db.from("weekly").select("week, data").order("week", { ascending: false });
   if (error) throw new Error(`주간 정리 읽기 실패: ${error.message}`);
-  const weeks = (data ?? []).map((r) => ({ week: r.week as string, ...(r.data as Pick<Week, "issues" | "sports">) }));
+  const weeks = (data ?? []).map((r): Week => ({ week: r.week, issues: r.data.issues, sports: r.data.sports }));
   const topics = weeks.flatMap((w) => [...w.issues, ...w.sports].flatMap((i): WeekTopic[] => [i, ...i.under]));
   const ids = [...new Set(topics.map((t) => t.id))];
   const slugs = new Map<number, string>();

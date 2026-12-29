@@ -27,3 +27,21 @@ jobs:
       - run: npm ci
       - run: npx tsx collector/dbfile.ts start
       - run: timeout 120 npx tsx scripts/news-test.mts
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BUNDLE_FILE: ${{ github.workspace }}/data.json
+      SITE_URL: https://nowtop.day
+      NEXT_TELEMETRY_DISABLED: 1
+      KEYWORD_MAX: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: curl -sSf --compressed --retry 3 -o data.json "https://pub-bf6767060515407d9d7ce445bb01b6a3.r2.dev/bundle-v1.json"
+      - run: npx next build
+      - run: echo "::notice title=주간 파일::$(find out -path '*weekly*' -name '*.html' | sort | tr '\n' ' ')"

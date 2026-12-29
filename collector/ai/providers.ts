@@ -196,11 +196,11 @@ export async function callJson(
   system: string,
   user: string,
   untilMs?: number,
-  opts: { cnOk?: boolean; best?: boolean } = {}, // best: 가장 정확한 모델(하루 20번)부터
+  opts: { cnOk?: boolean; best?: boolean; strict?: boolean } = {}, // best: 가장 정확한 모델(하루 20번)부터. strict: 예비 모델로 넘어가지 않는다 (Gemini만)
 ): Promise<{ model: string; text: string; skipped: string[] }> {
   const ctx: Ctx = { deadline: Math.min(untilMs ?? Infinity, Date.now() + CALL_BUDGET_MS) };
   const errors: string[] = [];
-  for (const spec of [...(opts.best ? [BEST_MODEL] : []), ...AI_MODELS].filter((s) => hasKey(s.provider) && (opts.cnOk || !CN_PROVIDERS.has(s.provider)))) {
+  for (const spec of [...(opts.best ? [BEST_MODEL] : []), ...AI_MODELS].filter((s) => hasKey(s.provider) && (!opts.strict || s.provider === "gemini") && (opts.cnOk || !CN_PROVIDERS.has(s.provider)))) {
     if ((resting.get(spec.model) ?? 0) > Date.now()) continue; // 한도에 걸려 쉬는 중
     if (remainingOf(ctx) < 10_000) {
       errors.push("시간 초과");

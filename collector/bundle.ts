@@ -22,7 +22,7 @@ import {
 } from "../lib/bundle";
 import { alwaysOnHistoryOnce, latestShownItems, seedAlwaysOn, seedItemMemo, snapshotPairs, type ShownItem, type Snap } from "./ranking";
 
-const BUCKET = "nowtop-data";
+export const BUCKET = "nowtop-data";
 const HISTORY_HOURS = 72;
 const CHUNK = 200;
 const PAGE = 1000;

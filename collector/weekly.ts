@@ -161,11 +161,11 @@ async function translate(w: Pick<Week, "issues" | "sports">, until: number): Pro
     const langs = [...new Set(batch.flatMap(missing))];
     const system = `Translate topic names and very short headline phrases for a trending-topics website into: ${langs.map((l) => `"${l}" (${LANG[l]})`).join(", ")}.
 "title": the name as that language's media write it (official local title, usual local spelling). If unsure keep the English name. Keep "vs". "tagline": translate the phrase faithfully, headline style, at most 36 characters (Japanese, Chinese: 16; Korean: 18). Never repeat the name in it. Every topic whose input tagline is not empty must have a translated tagline in every language.
-Return JSON {"items":[{"id":1, ${langs.map((l) => `"${l}":{"title":"...","tagline":"..."}`).join(", ")}}]} with every id.`;
+Return JSON {"items":[{"topic_id":1, ${langs.map((l) => `"${l}":{"title":"...","tagline":"..."}`).join(", ")}}]} with every topic_id.`; // "id"는 인도네시아어 칸과 겹쳐서 쓸 수 없다
     try {
-      const res = JSON.parse((await callJson(system, JSON.stringify({ topics: batch.map((t) => ({ id: t.id, ...t.loc.en })) }), until)).text) as { items?: Record<string, unknown>[] };
+      const res = JSON.parse((await callJson(system, JSON.stringify({ topics: batch.map((t) => ({ topic_id: t.id, ...t.loc.en })) }), until)).text) as { items?: Record<string, unknown>[] };
       for (const o of res.items ?? []) {
-        const t = batch.find((x) => x.id === Number(o.id));
+        const t = batch.find((x) => x.id === Number(o.topic_id));
         if (!t) continue;
         for (const l of missing(t)) {
           const v = (o[l] ?? {}) as Partial<WeekLoc>;

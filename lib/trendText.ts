@@ -3,6 +3,7 @@
 import { TRENDING, type Portal } from "@/config/countries";
 import { SOURCES } from "@/config/sources";
 import type { Locale } from "@/lib/i18n";
+import { WEEKLY } from "@/lib/weeklyText";
 
 type TrendText = {
   searchTab: string; // 전 세계 위쪽 탭: 검색 순위
@@ -112,11 +113,12 @@ export function portalName(p: Portal, locale: Locale) {
   return p === TRENDING ? TREND[locale].trendTab : SOURCES[p].name[locale];
 }
 
-// 전 세계 위쪽 탭: 검색 순위 · 트렌드 콘텐츠 (밑줄 탭)
+// 전 세계 위쪽 탭: 검색 순위 · 트렌드 콘텐츠 · 주간 정리 (밑줄 탭)
 export function worldKindTabs(locale: Locale) {
   const t = TREND[locale];
   return [
     { key: "search", label: t.searchTab, href: `/${locale}` },
     { key: "trend", label: t.trendTab, href: `/${locale}/trending` },
+    { key: "weekly", label: WEEKLY[locale].tab, href: `/${locale}/weekly` },
   ];
 }

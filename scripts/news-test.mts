@@ -1,9 +1,6 @@
-import { gzipSync } from "node:zlib";
-import { adminClient } from "../collector/store"; import { updateWeekly, readWeeks } from "../collector/weekly"; import { aiReport } from "../collector/ai/providers";
-const log = console.log; const out: string[] = []; console.log = (...a) => { out.push(a.join(" ")); log(...a); };
-const db = adminClient(); let weeks: any = [];
-try { for (let i = 0; i < 2; i++) console.log("결과 " + (await updateWeekly(db))); weeks = await readWeeks(db); console.log(aiReport()); } catch (e: any) { console.log("오류 " + String(e?.stack ?? e).slice(0, 900)); }
-const esc = (x: string) => x.replace(/%/g, "%25").replace(/\n/g, "%0A");
-log(`::notice title=기록::${esc(out.join("\n").slice(0, 3000))}`);
-const z = gzipSync(JSON.stringify(weeks)).toString("base64");
-(z.match(/.{1,3800}/g) ?? []).slice(0, 8).forEach((x, i) => log(`::notice title=Z${i}::${x}`));
+import { sql } from "../collector/dbfile";
+const show = (title: string, t: string) => (t.replace(/%/g, "%25").match(/[\s\S]{1,3300}/g) ?? ["없음"]).slice(0, 2).forEach((x, i) => console.log(`::notice title=${title} ${i + 1}::${x.replace(/\n/g, "%0A")}`));
+const q = (title: string, s: string) => { try { show(title, sql(s)); } catch (e: any) { show(title, "오류 " + String(e?.message ?? e).slice(0, 700)); } };
+q("빠진 이슈", `with g as (select topic_id, round(sum(score),1) s from global_rankings where computed_at>='2026-12-21' and computed_at<'2026-12-28' group by 1 order by 2 desc limit 45) select g.topic_id||' '||t.slug||' 민감'||t.is_sensitive||' '||coalesce(t.category,'-')||' '||s||' en['||coalesce(e.tagline,'null')||'] ko['||coalesce(k.tagline,'null')||'] '||coalesce(left(e.summary,60),'-') from g join topics t on t.id=g.topic_id left join topic_localizations e on e.topic_id=t.id and e.locale='en' left join topic_localizations k on k.topic_id=t.id and k.locale='ko' order by s desc`);
+q("민감 수", `select coalesce(category,'-')||' '||is_sensitive||' '||count(*) from topics where last_seen_at>now()-interval '8 days' group by category,is_sensitive order by 1`);
+for (const s of ["avengers", "cuba"]) q(`뉴스 ${s}`, `select left(n.title,110) from news_links n join keywords k on k.id=n.keyword_id join topics t on t.id=k.topic_id where (t.slug='${s}' or t.parent_id=(select id from topics where slug='${s}')) and n.first_seen_at>='2026-12-21' and n.first_seen_at<'2026-12-28' order by n.published_at desc limit 25`);

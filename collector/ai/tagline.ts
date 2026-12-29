@@ -32,7 +32,9 @@ Also return "summary": {${LOCALES.map((l) => `"${l}"`).join(", ")}} for each top
 Return JSON {"items":[...]} with one object per input id.`;
 
 // 근거: 이 이슈에 묶인 검색어(유튜브는 영상 제목)와 뉴스 제목 몇 개
-async function evidenceFor(db: SupabaseClient, topicIds: number[]) {
+// span: 뉴스를 볼 기간 (기본은 최근 3일). 주간 정리(collector/weekly.ts)는 그 주의 뉴스를 본다
+export async function evidenceFor(db: SupabaseClient, topicIds: number[], span: { since?: string; until?: string; max?: number } = {}) {
+  const max = span.max ?? 6;
   const out = new Map<number, string[]>();
   const { data: ks } = await db.from("keywords").select("id, text, topic_id").in("topic_id", topicIds);
   const byKw = new Map<number, number>();
@@ -76,13 +78,14 @@ async function evidenceFor(db: SupabaseClient, topicIds: number[]) {
       .from("news_links")
       .select("keyword_id, title")
       .in("keyword_id", kwIds.slice(i, i + 200))
-      .gte("first_seen_at", new Date(Date.now() - 3 * 86400e3).toISOString()) // 예전에 떴을 때의 뉴스는 지금의 이유가 아니다
+      .gte("first_seen_at", span.since ?? new Date(Date.now() - 3 * 86400e3).toISOString()) // 예전에 떴을 때의 뉴스는 지금의 이유가 아니다
+      .lt("first_seen_at", span.until ?? new Date(Date.now() + 86400e3).toISOString())
       .order("published_at", { ascending: false })
       .limit(400);
     for (const n of news ?? []) {
       const t = byKw.get(n.keyword_id)!;
       const list = out.get(t) ?? [];
-      if (list.length < 6 && !list.includes(n.title)) list.push(n.title);
+      if (list.length < max && !list.includes(n.title)) list.push(n.title);
       out.set(t, list);
     }
   }

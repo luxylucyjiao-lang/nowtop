@@ -25,6 +25,7 @@ import { fillPicks } from "./ai/newsPick";
 import { promoteLiteTopics } from "./ai/promote";
 import { assignSeries } from "./ai/series";
 import type { Bundle } from "../lib/bundle";
+import { readWeeks, updateWeekly } from "./weekly";
 import { computeGlobalRanking, enableItemMemo } from "./ranking";
 import { buildBundle, previousBundle, seedFromBundle, uploadBundle } from "./bundle";
 import { saveDatabase, usesDbFile } from "./dbfile";
@@ -305,6 +306,16 @@ async function main() {
     }
   }
 
+  // 지난주 정리 만들기 (월요일에 한 번, 며칠 동안 빠진 번역만 채운다). 기록을 줄이는 아래 정리보다 먼저
+  if (db && !NO_AI) {
+    try {
+      const w = await updateWeekly(db);
+      if (w) console.log(`::notice title=주간 정리::${w}`);
+    } catch (e) {
+      console.log(`::notice title=주간 정리::실패: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
   // 오래된 기록 정리 (실패해도 수집 결과에는 영향 없음)
   if (db && !AI_ONLY) {
     try {
@@ -326,6 +337,10 @@ async function main() {
     } catch (e) {
       console.log(`데이터 파일 만들기 실패: ${e instanceof Error ? e.message : e}`);
     }
+    if (bundle) bundle.weekly = await readWeeks(db).catch((e) => {
+      console.log(e instanceof Error ? e.message : e);
+      return prevBundle?.weekly;
+    });
     // 제목에 검색어가 든 뉴스가 없는 검색어: 받아 둔 뉴스 중 이유가 되는 것을 고른다 (최대 2분)
     if (bundle && !NO_AI) {
       try {

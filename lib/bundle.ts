@@ -4,6 +4,7 @@
 import { readFile } from "node:fs/promises";
 import type { AlwaysStats, LatestItem, SeriesInfo, Snap } from "../collector/ranking";
 import { SOURCES } from "../config/sources";
+import type { Week } from "./weekly";
 
 export const BUNDLE_VERSION = 1;
 export const BUNDLE_KEY = process.env.BUNDLE_KEY?.trim() || "bundle-v1.json"; // 시험 실행은 다른 이름을 쓴다
@@ -53,6 +54,7 @@ export type Bundle = {
   past?: { id: number; leftAt: string }[]; // 종합 순위에 올랐다가 방금 모든 목록에서 내려간 이슈 (30일 보관 페이지를 만들 때까지 몇 시간만 담아 둔다)
   rechecked?: { id: number; at: string }[]; // 최근 하루 동안 옛 제목을 다시 확인한 검색어 (collector/ai/recheck.ts)
   picks?: Pick[];
+  weekly?: Week[]; // 주간 정리, 최신 주부터 (collector/weekly.ts)
   locsSince: string; // 이슈 설명을 이 시각 이후 바뀐 것만 다시 읽었다 (다음 파일 만들 때 기준)
 };
 export const NEWS_PER_KEYWORD = 5;

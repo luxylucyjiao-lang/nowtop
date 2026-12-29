@@ -9,6 +9,7 @@ import { lastWeek, weekEnd, weekStart, type Week, type WeekItem, type WeekLoc, t
 import { accuses, checkClaims } from "./ai/accuse";
 import { deathIsOwn, saysDeath } from "./ai/death";
 import { unsupportedNumber } from "./ai/numbers";
+import { mapLimit } from "./ai/evidence";
 import { callJson } from "./ai/providers";
 import { evidenceFor } from "./ai/tagline";
 
@@ -50,15 +51,17 @@ export function sumWeek(rows: RankRow[], week: string): WeekSum[] {
 }
 
 type Loc = { title: string; summary: string; tagline: string };
-export type Cand = WeekSum & { slug: string; category: string | null; loc: Partial<Record<Locale, Loc>> };
+export type Cand = WeekSum & { slug: string; category: string | null; loc: Partial<Record<Locale, Loc>>; texts?: string[] }; // texts: 그 주의 검색어·뉴스 제목·백과사전 첫 문단
 
 // 몇 달 뒤에 읽으면 틀린 말이 되는 문구
 const RELATIVE = /오늘|내일|어제|이번 주|다음 주|예정|앞두고|\b(today|tonight|tomorrow|yesterday|this week|next week|upcoming|set to|ahead of)\b/iu;
 export const stale = (tagline: string) => RELATIVE.test(tagline);
+// 여러 해 전의 죽음은 이번 주에 뜬 이유가 아니다 ("2018년 별세")
+export const oldDeath = (tagline: string, week: string) => saysDeath(tagline) && (tagline.match(/\b(?:19|20)\d\d/g) ?? []).some((y) => y !== week.slice(0, 4));
 // 이슈가 아니라 명단인 위키백과 문서
 export const isList = (enTitle: string) => /^(deaths in|list of|lists of|index of)\b/i.test(enTitle.trim());
 
-// 딸린 이슈: 설명에 더 높은 순위의 이름이 나오면 그 아래로 (연예·음악끼리만. 정치인 이름은 온갖 이슈의 설명에 나온다)
+// 딸린 이슈: 설명이나 백과사전 첫 문단, 또는 뉴스 제목 셋 중 하나 이상에 더 높은 순위의 이름이 나오면 그 아래로 (연예·음악끼리만. 정치인 이름은 온갖 이슈의 설명에 나온다)
 const NESTABLE = new Set(["entertainment", "music", "lifestyle", "other"]);
 export function parentOf(c: Cand, higher: Cand[]): Cand | undefined {
   if (!NESTABLE.has(c.category ?? "other")) return undefined;
@@ -67,6 +70,11 @@ export function parentOf(c: Cand, higher: Cand[]): Cand | undefined {
     const en = h.loc.en?.title.toLowerCase() ?? "";
     if (!["entertainment", "music"].includes(h.category ?? "") || !/\S\s+\S/.test(en)) return false; // 한 낱말 이름은 우연히 겹치기 쉽다
     const ko = h.loc.ko?.title ?? "";
+    const names = Object.values(h.loc).map((l) => l.title.toLowerCase()).filter((n) => n.length >= 5);
+    const says = (t: string) => names.some((n) => t.toLowerCase().includes(n));
+    const heads = (c.texts ?? []).filter((t) => !t.startsWith("Wikipedia: "));
+    const hits = heads.filter(says).length;
+    if ((c.texts ?? []).some((t) => t.startsWith("Wikipedia: ") && says(t)) || (hits >= 2 && hits * 3 >= heads.length)) return true;
     return new RegExp(`[^\\p{L}\\p{N}]${en.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^\\p{L}\\p{N}]`, "u").test(text("en")) || (ko.length >= 5 && text("ko").includes(ko.toLowerCase()));
   });
 }
@@ -82,10 +90,9 @@ Korean: at most 18 characters, headline style. English: at most 32 characters. U
 Return JSON {"items":[...]} with one object per input id.`;
 
 // 문구가 없는 이슈의 이유를 그 주의 뉴스에서 찾는다. 확인을 통과하지 못하면 빈 채로 둔다
-async function explain(db: SupabaseClient, list: Cand[], week: string, until: number) {
+async function explain(list: Cand[], week: string, until: number) {
   if (!list.length) return;
-  const facts = new Map<number, string[]>();
-  for (const c of list) facts.set(c.id, (await evidenceFor(db, [c.id], { since: new Date(weekStart(week)).toISOString(), until: new Date(weekEnd(week)).toISOString(), max: 12 })).get(c.id) ?? []);
+  const facts = new Map(list.map((c) => [c.id, c.texts ?? []]));
   const input = {
     week: [week, new Date(weekEnd(week) - 1).toISOString().slice(0, 10)],
     topics: list.map((c) => ({ id: c.id, name: c.loc.en!.title, summary: c.loc.en!.summary, evidence: facts.get(c.id)!.map((s) => s.slice(0, 160)) })),
@@ -99,7 +106,7 @@ async function explain(db: SupabaseClient, list: Cand[], week: string, until: nu
     const pick = (l: "en" | "ko") => {
       const v = typeof o[l] === "string" ? (o[l] as string).trim().replace(/[.。]$/, "") : "";
       const own = `${c.loc[l]?.summary ?? ""}`;
-      if (v.length < 2 || v.length > (l === "ko" ? 24 : 40) || stale(v) || (l === "en" && /\p{Script=Hangul}/u.test(v))) return "";
+      if (v.length < 2 || v.length > (l === "ko" ? 24 : 40) || stale(v) || oldDeath(v, week) || (l === "en" && /\p{Script=Hangul}/u.test(v))) return "";
       if (unsupportedNumber(v, known) !== null || (saysDeath(v) && !deathIsOwn(c.loc[l]?.title ?? "", own))) return "";
       return v;
     };
@@ -193,23 +200,28 @@ async function candidates(db: SupabaseClient, week: string): Promise<Cand[]> {
   if (new Set(rows.map((r) => r.computed_at.slice(0, 10))).size < 6) return []; // 기록이 6일 치도 없으면 한 주라고 할 수 없다
   const top = sumWeek(rows, week).slice(0, 100);
   const ids = top.map((t) => t.id);
-  const meta = await db.from("topics").select("id, slug, category, is_sensitive").in("id", ids);
+  const meta = await db.from("topics").select("id, slug, category").in("id", ids);
   const locs = await db.from("topic_localizations").select("topic_id, locale, title, summary, tagline").in("topic_id", ids);
   if (meta.error || locs.error) throw new Error(`주간 이슈 조회 실패: ${(meta.error ?? locs.error)!.message}`);
   const topics = new Map(meta.data.map((t) => [t.id as number, t]));
   const out: Cand[] = [];
   for (const t of top) {
     const m = topics.get(t.id);
-    if (!m || m.is_sensitive) continue;
+    if (!m) continue; // 민감한 검색어는 종합 순위에 이미 없다 (topics.is_sensitive 는 옛 검색어 때문에 켜진 채 남아 있기도 해서 보지 않는다)
     const loc: Cand["loc"] = {};
     for (const l of locs.data) if (l.topic_id === t.id) loc[l.locale as Locale] = { title: l.title, summary: l.summary ?? "", tagline: l.tagline ?? "" };
     if (!loc.en || isList(loc.en.title)) continue;
-    if (stale(loc.en.tagline) || stale(loc.ko?.tagline ?? "")) for (const l of LOCALES) if (loc[l]) loc[l]!.tagline = "";
+    if ([loc.en.tagline, loc.ko?.tagline ?? ""].some((x) => stale(x) || oldDeath(x, week))) for (const l of LOCALES) if (loc[l]) loc[l]!.tagline = "";
     out.push({ ...t, slug: m.slug, category: m.category, loc });
   }
   const sport = (c: Cand) => c.category === "sports";
   const pool = new Set([...out.filter((c) => !sport(c)).slice(0, POOL.issues), ...out.filter(sport).slice(0, POOL.sports)]);
-  return out.filter((c) => pool.has(c));
+  const cands = out.filter((c) => pool.has(c));
+  const span = { since: new Date(weekStart(week)).toISOString(), until: new Date(weekEnd(week)).toISOString(), max: 14 };
+  await mapLimit(cands, 5, async (c) => {
+    c.texts = (await evidenceFor(db, [c.id], span)).get(c.id) ?? [];
+  });
+  return cands;
 }
 
 // 매시간 부른다. 할 일이 없으면 바로 끝난다
@@ -231,7 +243,7 @@ export async function updateWeekly(db: SupabaseClient, now = Date.now()): Promis
         return alone && !c.loc.en!.tagline;
       });
       // 앞쪽 후보만: 10위 안에 들 가능성이 없는 것까지 묻지 않는다
-      await explain(db, ask.slice(0, 16), week, until);
+      await explain(ask.slice(0, 16), week, until);
     } catch (e) {
       console.log(`  주간 이유 찾기 실패: ${e instanceof Error ? e.message.slice(0, 200) : e}`);
       if (now < weekEnd(week) + WAIT_AI_MS) return `${week}: AI가 쉬는 중이라 다음 수집에서 다시`;

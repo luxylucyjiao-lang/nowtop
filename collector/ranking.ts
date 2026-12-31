@@ -370,8 +370,9 @@ export const continentCount = (scopes: Iterable<string>) => new Set([...scopes].
 // 국내 거주 외국인 검색: 구글 트렌드의 나라 목록에는 그 나라에 사는 외국인의 검색도 들어간다
 // (예: 한국 목록의 태국어 "ตรวจหวย" = 국내 태국인의 복권 결과 검색).
 // 그 나라 종합 순위·세계 점수에는 넣지 않고, 구글 트렌드 탭·이슈 페이지에는 표시를 붙여 그대로 보여 준다.
-// 기준은 글자뿐이다: 그 나라 글자도 라틴 문자도 아닌 글자로 된 검색어 (한국의 태국 글자, 태국의 한글)
-// 영어(라틴 문자) 검색어는 가리지 않는다: 태국의 "fleetwood vs everton", 방글라데시의 "bangladesh vs new zealand" 처럼
+// 기준 1) 그 나라 글자도 라틴 문자도 아닌 글자로 된 검색어 (한국의 태국 글자, 태국의 한글)
+// 기준 2) 한국·일본·대만은 라틴 문자 검색어 중 latinForeign 에 맞는 것도 (아래 설명)
+// 다른 나라의 영어(라틴 문자) 검색어는 가리지 않는다: 태국의 "fleetwood vs everton", 방글라데시의 "bangladesh vs new zealand" 처럼
 // 그 나라 사람도 영어로 많이 검색해서 글자만으로는 구분할 수 없다
 // 여러 글자를 함께 쓰는 나라(인도·UAE·싱가포르·말레이시아)는 가리지 않는다
 const SCRIPTS: [string, RegExp][] = [
@@ -407,6 +408,27 @@ function scriptsOf(text: string): { other: Set<string> } {
   }
   return { other };
 }
+// 한국·일본·대만: 밤·오전에는 국내 검색이 줄어 외국인 검색이 10위 안에 자주 오른다 (2026-12 한국 밤·오전 목록의 44%).
+// 라틴 문자로만 된 것 중 날씨(weather, ob-havo, cuaca besok), 베트남어·인도네시아어 문구, 경기(aston villa vs liverpool)만 가린다.
+// 그 나라 사람은 날씨·경기를 자기 글자로 찾는다. lck, sbs, nvda, netflix 처럼 라틴 문자로도 찾는 말은 그대로 둔다
+const LATIN_FOREIGN = new Set(["KR", "JP", "TW"]);
+const WEATHER_WORD = /(^|\s)(weather(?! ?(news|channel))|cuaca|ob-?havo|wetter|météo|pogoda|panahon|hava durumu)(\s|$)/iu;
+const VIETNAMESE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/iu;
+const INDONESIAN = /(^|\s)(klasemen|jadwal|besok|hari ini|prediksi|pertandingan)(\s|$)/iu;
+const MATCH = /\s(vs?\.?|versus)\s|(^|\s)(standings|scorecard)(\s|$)/iu;
+// 자기 나라 팀 경기는 라틴 문자로도 찾는다 (t1 vs gen.g, kt vs lg)
+const HOME_TEAM: Record<string, RegExp> = {
+  KR: /(^|\s)(korea|seoul|busan|t1|gen\.?g?|geng|hle|hanwha|kt|dk|dplus|drx|krx|bfx|fearx|ns|nongshim|bro|brion|lg|nc|ssg|kia|lotte|doosan|kiwoom|samsung|sk|jeonbuk|ulsan|pohang|kcc|lck|kbo)(\s|$)/iu,
+  JP: /(^|\s)(japan|tokyo|osaka|yokohama|kobe|dfm|npb)(\s|$)/iu,
+  TW: /(^|\s)(taiwan|taipei|cfo|psg|cpbl)(\s|$)/iu,
+};
+export function latinForeign(text: string, scope: string): boolean {
+  if (!LATIN_FOREIGN.has(scope)) return false;
+  const t = text.normalize("NFC");
+  if (!/\p{L}/u.test(t) || /[^\p{Script=Latin}\P{L}]/u.test(t)) return false; // 다른 글자가 섞인 것은 기준 1이 본다
+  if (WEATHER_WORD.test(t) || VIETNAMESE.test(t) || INDONESIAN.test(t)) return true;
+  return MATCH.test(t) && !HOME_TEAM[scope].test(t);
+}
 export type ForeignItem = { id: string; key: string; scope: string; source: SourceId; text: string };
 // 외국인 검색으로 보이는 항목의 id 모음
 export function foreignOf(items: ForeignItem[]): Set<string> {
@@ -416,7 +438,7 @@ export function foreignOf(items: ForeignItem[]): Set<string> {
   for (const it of items) {
     if (it.source !== "google-trends" || MIXED_SCRIPT_COUNTRIES.has(it.scope)) continue;
     const { other } = scriptsOf(it.text);
-    if (other.size && ![...other].some((x) => loc(it.scope).has(x))) out.add(it.id);
+    if ((other.size && ![...other].some((x) => loc(it.scope).has(x))) || latinForeign(it.text, it.scope)) out.add(it.id);
   }
   return out;
 }

@@ -1,6 +1,7 @@
 // 화면용 데이터 파일 (Cloudflare R2). 수집기가 매시간 데이터베이스를 한 번 읽어 이 파일을 만들고 (collector/bundle.ts),
 // 사이트는 데이터베이스 대신 이 파일만 읽는다. 2026-12 Supabase 무료 전송량(월 5GB) 초과로 도입:
 // 페이지마다 같은 목록을 데이터베이스에서 다시 읽던 것이 원인이었다. R2는 밖으로 나가는 전송량이 무료다.
+import { plainWeather } from "./weather";
 import { readFile } from "node:fs/promises";
 import type { AlwaysStats, LatestItem, SeriesInfo, Snap } from "../collector/ranking";
 import { SOURCES } from "../config/sources";
@@ -76,7 +77,8 @@ export type BundleIndex = {
   picks: Map<string, Pick>; // "검색어|나라" → 고른 뉴스
 };
 
-export function indexBundle(b: Bundle): BundleIndex {
+export function indexBundle(file: Bundle): BundleIndex {
+  const b = { ...file, topics: plainWeather(file.topics, file.keywords) };
   const byId = (list: Snap[]) => new Map(list.map((s) => [s.id, s]));
   const itemsBySnap = new Map<number, BItem[]>();
   for (const it of b.items) (itemsBySnap.get(it.snapshot_id) ?? itemsBySnap.set(it.snapshot_id, []).get(it.snapshot_id)!).push(it);

@@ -530,6 +530,7 @@ export const getCountryRanking = once(async (
       if (isForeign && !source) continue;
       const key = k.topic_id ? `t${k.topic_id}` : `k${k.id}`;
       const g = groups.get(key) ?? { key, score: 0, best: 0, keyword: k, topicId: k.topic_id, sources: new Set<SourceId>(), foreign: isForeign };
+      if (!isForeign) g.foreign = false; // 같은 이슈를 그 나라 글자로도 찾았으면 외국인 검색이 아니다
       g.score += s;
       if (s > g.best) {
         g.best = s;
